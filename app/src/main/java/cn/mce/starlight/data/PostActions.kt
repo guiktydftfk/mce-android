@@ -135,7 +135,13 @@ object PostActions {
      * 上传一张图片，返回附件 id（aid）或 null。
      * @param tid 回帖上传时传帖子 id（用于取该帖回帖页的上传令牌）；发新帖传 null
      */
-    suspend fun uploadImage(fid: Int, tid: Int? = null, bytes: ByteArray, filename: String): String? =
+    suspend fun uploadImage(
+        fid: Int,
+        tid: Int? = null,
+        bytes: ByteArray,
+        filename: String,
+        onProgress: ((Int) -> Unit)? = null,
+    ): String? =
         withContext(Dispatchers.IO) {
             runCatching {
                 val auth = fetchUploadAuth(fid, tid)
@@ -175,7 +181,21 @@ object PostActions {
                     write("--$boundary\r\n")
                     write("Content-Disposition: form-data; name=\"Filedata\"; filename=\"$filename\"\r\n")
                     write("Content-Type: image/jpeg\r\n\r\n")
-                    out.write(bytes)
+                    // v0.4.9：分块写入并回调进度（0-100）
+                    val total = bytes.size.coerceAtLeast(1)
+                    var sent = 0
+                    var lastPct = -1
+                    while (sent < bytes.size) {
+                        val n = minOf(16 * 1024, bytes.size - sent)
+                        out.write(bytes, sent, n)
+                        sent += n
+                        val pct = (sent * 100 / total).coerceIn(0, 100)
+                        if (pct != lastPct) {
+                            lastPct = pct
+                            onProgress?.invoke(pct)
+                        }
+                    }
+                    onProgress?.invoke(100)
                     write("\r\n--$boundary--\r\n")
                     out.flush()
                 }
