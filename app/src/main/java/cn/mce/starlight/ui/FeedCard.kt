@@ -17,6 +17,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,6 +67,7 @@ fun FeedCard(
      * null = 还没抓过；"" = 抓过但该帖没有图。
      */
     thumbUrl: String? = null,
+    onThumbLoaded: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     // v0.4.1：与帖子详情一致的卡片化（圆角 + 浅底色 + 卡片间距），不再靠纯留白分层
@@ -143,6 +148,10 @@ fun FeedCard(
                     .memoryCacheKey(thumbUrl)
                     .build()
             }
+            // v0.4.9：首屏图片门控需要知道缩略图何时加载完成
+            var reported by androidx.compose.runtime.remember(thumbUrl) {
+                androidx.compose.runtime.mutableStateOf(false)
+            }
             AsyncImage(
                 model = thumbRequest,
                 contentDescription = null,
@@ -151,6 +160,12 @@ fun FeedCard(
                     .fillMaxWidth()
                     .height(170.dp)
                     .clip(RoundedCornerShape(10.dp)),
+                onState = { st ->
+                    if (!reported && st is coil.compose.AsyncImagePainter.State.Success) {
+                        reported = true
+                        onThumbLoaded?.invoke()
+                    }
+                },
             )
         }
         Row(verticalAlignment = Alignment.CenterVertically) {

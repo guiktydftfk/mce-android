@@ -26,6 +26,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -124,6 +125,26 @@ fun PagedThreadList(
     val listState = externalListState
         ?: listStateKey?.let { cn.mce.starlight.core.ListStateCache.get(it) }
         ?: ownListState
+
+    // v0.4.9：首屏图片门控——图片缓存为空时先展示骨架，最多 2 秒或前 3 张图就绪即消失
+    val gateCtx = androidx.compose.ui.platform.LocalContext.current
+    var gateVisible by remember(resetKey) { mutableStateOf(false) }
+    var gateShown by remember(resetKey) { mutableStateOf(false) }
+    var gateLoaded by remember(resetKey) { mutableIntStateOf(0) }
+    LaunchedEffect(st.items.size, resetKey) {
+        if (!gateShown && st.items.isNotEmpty() &&
+            cn.mce.starlight.core.ImageCacheInfo.isEmpty(gateCtx)
+        ) {
+            gateShown = true
+            gateVisible = true
+        }
+    }
+    LaunchedEffect(gateVisible) {
+        if (gateVisible) {
+            delay(2000)
+            gateVisible = false
+        }
+    }
 
     // v0.4.1：从帖子返回列表时回到顶部（旧实现只有刷新才回顶）
     LaunchedEffect(scrollToTopKey) {
@@ -324,6 +345,12 @@ fun PagedThreadList(
                             thread = thread,
                             thumbUrl = thumbs[thread.id],
                             onClick = { onOpenThread(thread) },
+                            onThumbLoaded = {
+                                if (gateVisible) {
+                                    gateLoaded++
+                                    if (gateLoaded >= 3) gateVisible = false
+                                }
+                            },
                         )
                         if (showDivider) CardDivider()
                     }
@@ -353,6 +380,17 @@ fun PagedThreadList(
                         }
                     }
                 }
+            }
+        }
+
+        if (gateVisible) {
+            // 复用列表骨架盖在真实列表上：图片/数据在背后继续加载
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background),
+            ) {
+                ThreadListSkeleton(topPadding = topPadding, horizontalPadding = horizontalPadding)
             }
         }
 
