@@ -211,10 +211,30 @@ fun FavoritesScreen(
     // v0.4.8：取消收藏（每行可删，服务端 + 本地备注一起清）
     var busyTid by remember { mutableStateOf<Int?>(null) }
     val favCtx = androidx.compose.ui.platform.LocalContext.current
+    // v0.4.9：收藏帖更新提醒（打开列表时后台比对前几条的回复数）
+    var favUpdates by remember { mutableStateOf<Map<Int, Int>>(emptyMap()) }
 
     suspend fun load() {
         runCatching { PersonalClient.loadFavorites(1) }
-            .onSuccess { state = PState.Content(it) }
+            .onSuccess { page ->
+                state = PState.Content(page)
+                // v0.4.9：后台比对前 6 条收藏的回复数（轻量抓取，不阻塞列表）
+                scope.launch {
+                    val found = mutableMapOf<Int, Int>()
+                    page.take(6).forEach { item ->
+                        val n = runCatching {
+                            cn.mce.starlight.data.ThreadStatsClient.replyCount(item.tid)
+                        }.getOrNull() ?: return@forEach
+                        val prev = cn.mce.starlight.core.FavUpdateStore.repliesOf(item.tid)
+                        if (prev == null) {
+                            cn.mce.starlight.core.FavUpdateStore.markSeen(item.tid, n)
+                        } else if (n > prev) {
+                            found[item.tid] = n
+                        }
+                    }
+                    favUpdates = found
+                }
+            }
             .onFailure { state = PState.Error(cn.mce.starlight.core.UiError.friendly(it)) }
     }
         LaunchedEffect(Unit) {
@@ -247,6 +267,10 @@ fun FavoritesScreen(
                             .fillMaxWidth()
                             .clickable {
                                     cn.mce.starlight.core.FavState.set(item.tid, true)
+                                    favUpdates[item.tid]?.let { n ->
+                                        cn.mce.starlight.core.FavUpdateStore.markSeen(item.tid, n)
+                                        favUpdates = favUpdates - item.tid
+                                    }
                                     onOpenThread(item.tid, item.title)
                                 }
                             .padding(horizontal = 18.dp, vertical = 14.dp),
@@ -256,6 +280,13 @@ fun FavoritesScreen(
                         item.forumName?.let {
                             Text(it, style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary)
+                        }
+                        favUpdates[item.tid]?.let { n ->
+                            Text(
+                                "有新回复 · $n",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
                         }
                     }
                         // v0.4.7：叠加本地收藏分组/备注

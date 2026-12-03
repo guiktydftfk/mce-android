@@ -29,6 +29,7 @@ class MceApplication : Application(), ImageLoaderFactory {
         // v0.4.3：诊断（设备标识 / 错误日志 / 启动计时 / 崩溃记录）
         DiagStats.markProcessStart()
         DiagLog.init(this)
+        cn.mce.starlight.core.FavUpdateStore.init(this)
         cn.mce.starlight.core.DeviceIdentity.init(this)
         runCatching {
             val previous = Thread.getDefaultUncaughtExceptionHandler()
