@@ -56,6 +56,10 @@ private val NeutralDarkBackground = Color(0xFF0E0F11)
 private val OnLightContainer = Color(0xFF1A1C1E)
 private val OnDarkContainer = Color(0xFFEDF1F7)
 
+
+// v0.4.9：AMOLED 纯黑（OLED 像素真正熄灭，省电且夜间更暗）
+private val AmoledBackground = Color(0xFF000000)
+private val AmoledSurface = Color(0xFF0A0A0A)
 private fun AccentTheme.lightScheme() = lightColorScheme(
     primary = lightPrimary,
     onPrimary = Color.White,
@@ -64,6 +68,23 @@ private fun AccentTheme.lightScheme() = lightColorScheme(
     secondary = lightPrimary,
     surface = NeutralLightSurface,
     background = NeutralLightSurface,
+)
+
+private fun AccentTheme.amoledScheme() = darkColorScheme(
+    primary = darkPrimary,
+    onPrimary = Color(0xFF0B1B33),
+    primaryContainer = darkContainer,
+    onPrimaryContainer = OnDarkContainer,
+    secondary = darkPrimary,
+    background = AmoledBackground,
+    surface = AmoledSurface,
+    surfaceVariant = Color(0xFF141414),
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color(0xFF070707),
+    surfaceContainer = Color(0xFF0D0D0D),
+    surfaceContainerHigh = Color(0xFF131313),
+    surfaceContainerHighest = Color(0xFF1A1A1A),
+    outlineVariant = Color(0xFF2A2A2A),
 )
 
 private fun AccentTheme.darkScheme() = darkColorScheme(
@@ -82,7 +103,11 @@ fun AppTheme(
     content: @Composable () -> Unit,
 ) {
     val accent = AccentTheme.fromName(SettingsStore.accentTheme)
-    val colors = if (darkTheme) accent.darkScheme() else accent.lightScheme()
+    val colors = when {
+        darkTheme && SettingsStore.amoledBlack -> accent.amoledScheme()
+        darkTheme -> accent.darkScheme()
+        else -> accent.lightScheme()
+    }
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {

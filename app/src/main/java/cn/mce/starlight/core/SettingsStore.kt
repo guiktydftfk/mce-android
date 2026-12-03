@@ -51,6 +51,8 @@ object SettingsStore {
     private const val KEY_DARK = "dark_mode"
     private const val KEY_DARK_MODE = "dark_mode_setting"
     private const val KEY_ACCENT = "accent_theme"
+    // v0.4.9：AMOLED 纯黑背景（仅深色模式生效）
+    private const val KEY_AMOLED = "amoled_black"
     private const val KEY_BG = "background_path"
     private const val KEY_BG_ALPHA = "background_alpha"
     private const val KEY_BG_BLUR = "background_blur"
@@ -85,6 +87,10 @@ object SettingsStore {
 
     /** 主题色（AccentTheme 枚举名，默认 MONET = 原有莫奈蓝） */
     var accentTheme by mutableStateOf("MONET")
+        private set
+
+    /** v0.4.9：AMOLED 纯黑背景（深色模式下背景/卡片改用纯黑 + 近黑灰阶） */
+    var amoledBlack by mutableStateOf(false)
         private set
 
     var backgroundPath by mutableStateOf<String?>(null)
@@ -173,6 +179,7 @@ object SettingsStore {
                 ?.apply()
         }
         accentTheme = prefs.getString(KEY_ACCENT, "MONET") ?: "MONET"
+        amoledBlack = prefs.getBoolean(KEY_AMOLED, false)
         backgroundPath = prefs.getString(KEY_BG, null)
         backgroundAlpha = prefs.getFloat(KEY_BG_ALPHA, 0.85f)
         backgroundBlur = prefs.getFloat(KEY_BG_BLUR, 0f)
@@ -209,6 +216,12 @@ object SettingsStore {
     fun updateAccentTheme(name: String) {
         accentTheme = name
         prefs()?.edit()?.putString(KEY_ACCENT, name)?.apply()
+    }
+
+    /** v0.4.9：AMOLED 纯黑背景开关（只影响深色模式） */
+    fun updateAmoledBlack(value: Boolean) {
+        amoledBlack = value
+        prefs()?.edit()?.putBoolean(KEY_AMOLED, value)?.apply()
     }
 
     fun updateBackground(path: String?) {

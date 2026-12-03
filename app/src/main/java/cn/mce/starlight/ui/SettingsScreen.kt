@@ -217,6 +217,25 @@ fun SettingsScreen(
 
             }
 
+            // v0.4.9：AMOLED 纯黑背景（仅深色模式生效）
+            Row(
+                Modifier.fillMaxWidth().padding(top = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("纯黑背景（AMOLED）", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "深色模式下背景改为纯黑，OLED 屏更省电、夜间更暗；浅色模式不受影响",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = SettingsStore.amoledBlack,
+                    onCheckedChange = { SettingsStore.updateAmoledBlack(it) },
+                )
+            }
+
             // v0.4.5：定时深色时段（放在外观/明暗模式下方）
             Spacer(Modifier.height(6.dp))
             // 定时深色时间段
