@@ -235,6 +235,15 @@ fun MceApp() {
     var updateDownloading by remember { mutableStateOf(false) }
     var updateProgress by remember { mutableIntStateOf(0) }
     var updateError by remember { mutableStateOf<String?>(null) }
+    // v0.4.9：开发者留言（每次更新后首次进入显示一次）
+    var devLetter by remember { mutableStateOf<cn.mce.starlight.core.DeveloperLetter.Letter?>(null) }
+    LaunchedEffect(Unit) {
+        val code = UpdateClient.currentVersionCode(context)
+        if (code > 0 && cn.mce.starlight.core.SettingsStore.letterShownVersion != code) {
+            devLetter = cn.mce.starlight.core.DeveloperLetter.forVersion(code)
+            cn.mce.starlight.core.SettingsStore.markLetterShown(code)
+        }
+    }
     var showSigninReminder by remember { mutableStateOf(false) }
     // v0.3.9：应用内提示条（替代系统 Toast —— MuMu/部分 ROM 上系统 Toast 会带安卓机器人图标，
     // 与应用无关且样式不可控）。所有「更新相关 / 退出确认」提示统一走这里。
@@ -1168,6 +1177,24 @@ fun MceApp() {
             onDismiss = { showSigninReminder = false },
         )
     }
+
+            devLetter?.let { letter ->
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { devLetter = null },
+                    title = { androidx.compose.material3.Text("开发者留言") },
+                    text = {
+                        androidx.compose.material3.Text(
+                            letter.body,
+                            style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                        )
+                    },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(onClick = { devLetter = null }) {
+                            androidx.compose.material3.Text("知道了")
+                        }
+                    },
+                )
+            }
 
     updateRelease?.let { release ->
         UpdateDialog(

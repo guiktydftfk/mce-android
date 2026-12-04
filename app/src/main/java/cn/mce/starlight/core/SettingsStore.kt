@@ -230,6 +230,12 @@ object SettingsStore {
         prefs()?.edit()?.putBoolean(KEY_AMOLED, value)?.apply()
     }
 
+    /** v0.4.9：标记开发者留言已展示 */
+    fun markLetterShown(versionCode: Int) {
+        letterShownVersion = versionCode
+        prefs()?.edit()?.putInt(KEY_LETTER, versionCode)?.apply()
+    }
+
     fun updateBackground(path: String?) {
         backgroundPath = path
         prefs()?.edit()?.putString(KEY_BG, path)?.apply()
