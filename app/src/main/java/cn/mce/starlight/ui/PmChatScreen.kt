@@ -209,6 +209,8 @@ fun PmChatScreen(
                                         }
                                     }
                                     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+                                    // v0.4.9：可长按选中复制消息文本（含链接仍可点击）
+                                    androidx.compose.foundation.text.selection.SelectionContainer {
                                     androidx.compose.foundation.text.ClickableText(
                                         text = annotated,
                                         style = MaterialTheme.typography.bodyMedium.copy(color = bubbleColor),
@@ -219,6 +221,7 @@ fun PmChatScreen(
                                                 ?.let { a -> runCatching { uriHandler.openUri(a.item) } }
                                         },
                                     )
+                                    }
                                 }
                             }
                             if (!m.incoming) {
