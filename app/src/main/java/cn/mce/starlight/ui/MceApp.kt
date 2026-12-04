@@ -293,6 +293,18 @@ fun MceApp() {
             }
             updateDownloading = false
             if (file != null) {
+                // v0.4.9：清单提供 sha256 时先校验，失败删除并提示
+                val expectedSha = release.sha256
+                if (!expectedSha.isNullOrBlank()) {
+                    val actualSha = UpdateClient.sha256Of(file)
+                    if (!actualSha.equals(expectedSha, ignoreCase = true)) {
+                        runCatching { file.delete() }
+                        updateDownloading = false
+                        updateError = "更新包校验失败（SHA-256 不匹配），已删除，请重试"
+                        updateRelease = release
+                        return@launch
+                    }
+                }
                 updateRelease = null
                 // v0.4.8：vivo/iQOO 的 Super Care 会校验“应用注册”，未注册应用安装时被拦。
                 // 先确保「安装未知应用」权限，并提前提示点「authorize its installation」授权安装。
