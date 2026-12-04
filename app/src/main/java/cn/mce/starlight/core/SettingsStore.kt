@@ -53,6 +53,7 @@ object SettingsStore {
     private const val KEY_ACCENT = "accent_theme"
     // v0.4.9：AMOLED 纯黑背景（仅深色模式生效）
     private const val KEY_AMOLED = "amoled_black"
+    private const val KEY_LETTER = "dev_letter_version"
     private const val KEY_BG = "background_path"
     private const val KEY_BG_ALPHA = "background_alpha"
     private const val KEY_BG_BLUR = "background_blur"
@@ -180,6 +181,7 @@ object SettingsStore {
         }
         accentTheme = prefs.getString(KEY_ACCENT, "MONET") ?: "MONET"
         amoledBlack = prefs.getBoolean(KEY_AMOLED, false)
+        letterShownVersion = prefs.getInt(KEY_LETTER, 0)
         backgroundPath = prefs.getString(KEY_BG, null)
         backgroundAlpha = prefs.getFloat(KEY_BG_ALPHA, 0.85f)
         backgroundBlur = prefs.getFloat(KEY_BG_BLUR, 0f)
