@@ -211,17 +211,17 @@ fun FavoritesScreen(
     // v0.4.8：取消收藏（每行可删，服务端 + 本地备注一起清）
     var busyTid by remember { mutableStateOf<Int?>(null) }
     val favCtx = androidx.compose.ui.platform.LocalContext.current
-    // v0.4.9：收藏帖更新提醒（打开列表时后台比对前几条的回复数）
+    // v0.4.9：收藏帖更新提醒（打开列表时后台比对前 3 条）
     var favUpdates by remember { mutableStateOf<Map<Int, Int>>(emptyMap()) }
 
     suspend fun load() {
         runCatching { PersonalClient.loadFavorites(1) }
             .onSuccess { page ->
                 state = PState.Content(page)
-                // v0.4.9：后台比对前 6 条收藏的回复数（轻量抓取，不阻塞列表）
+                // v0.4.9：后台比对前 3 条收藏的回复数（减少打开收藏页时的后台请求量）
                 scope.launch {
                     val found = mutableMapOf<Int, Int>()
-                    page.take(6).forEach { item ->
+                    page.take(3).forEach { item ->
                         val n = runCatching {
                             cn.mce.starlight.data.ThreadStatsClient.replyCount(item.tid)
                         }.getOrNull() ?: return@forEach
