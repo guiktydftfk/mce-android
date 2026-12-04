@@ -37,6 +37,8 @@ object UpdateClient {
         val versionCode: Int,
         val notes: String,
         val apkUrl: String?,
+        /** v0.4.9：清单里的 SHA-256（可为空，空则不校验） */
+        val sha256: String? = null,
         /**
          * 紧急推送（v0.3.8）：version.json 里 `"emergency": true` 时，
          * 客户端不弹「是否更新」确认框，直接后台下载；下载完仍会拉起系统安装器（需用户点一次安装）。
@@ -152,6 +154,7 @@ object UpdateClient {
             versionCode = code,
             notes = json.optString("notes", ""),
             apkUrl = json.optString("apk").takeIf { it.isNotBlank() },
+            sha256 = json.optString("sha256").takeIf { it.isNotBlank() },
             emergency = json.optBoolean("emergency", false) || json.optBoolean("urgent", false),
         )
     }.getOrNull()
