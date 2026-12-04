@@ -56,7 +56,7 @@ fun UpdateDialog(
                     },
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier
-                        .heightIn(max = 280.dp)
+                        .heightIn(max = 220.dp)
                         .verticalScroll(rememberScrollState()),
                 )
                 if (vivoHint) {
