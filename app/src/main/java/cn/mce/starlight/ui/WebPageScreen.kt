@@ -33,6 +33,7 @@ fun WebPageScreen(
                     // v0.4.9：WebView 加固——禁止文件/内容访问与本机调试
                     settings.allowFileAccess = false
                     settings.allowContentAccess = false
+                    settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
                     android.webkit.WebView.setWebContentsDebuggingEnabled(false)
                     webViewClient = WebViewClient()
                     val cm = CookieManager.getInstance()
