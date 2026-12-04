@@ -94,6 +94,10 @@ object SettingsStore {
     var amoledBlack by mutableStateOf(false)
         private set
 
+    /** v0.4.9：已展示过的开发者留言版本号 */
+    var letterShownVersion by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+
     var backgroundPath by mutableStateOf<String?>(null)
         private set
 
