@@ -1160,7 +1160,7 @@ fun ThreadDetailScreen(
                     replyImages.clear()
                     keyboard?.hide()
                     focusManager.clearFocus()
-                    reloadKeepScroll(scrollToBottom = true)
+                    reloadKeepScroll(scrollToBottom = true, noCache = true)
                 }
             }
         }
