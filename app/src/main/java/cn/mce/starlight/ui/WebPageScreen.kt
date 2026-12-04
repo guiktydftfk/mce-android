@@ -35,7 +35,24 @@ fun WebPageScreen(
                     settings.allowContentAccess = false
                     settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
                     android.webkit.WebView.setWebContentsDebuggingEnabled(false)
-                    webViewClient = WebViewClient()
+                    webViewClient = object : WebViewClient() {
+                        @Suppress("DEPRECATION")
+                        override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                            if (url.isNullOrBlank()) return false
+                            val host = android.net.Uri.parse(url).host
+                            if (host == "mce.msi.cn" || host?.endsWith(".mce.msi.cn") == true) return false
+                            // v0.4.9：站外链接交给系统浏览器，避免在带登录 Cookie 的 WebView 里打开
+                            runCatching {
+                                view?.context?.startActivity(
+                                    android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse(url),
+                                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }
+                            return true
+                        }
+                    }
                     val cm = CookieManager.getInstance()
                     cm.setAcceptCookie(true)
                     runCatching {
