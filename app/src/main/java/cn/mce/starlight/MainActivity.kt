@@ -60,7 +60,7 @@ class MainActivity : ComponentActivity() {
         // v0.4.8：启动窗口固定深色——应用内深色模式（系统仍浅色）时不再白屏闪一下
         window.setBackgroundDrawable(
             android.graphics.drawable.ColorDrawable(
-                if (darkNow && cn.mce.starlight.core.SettingsStore.amoledBlack) {
+                if (darkNow) {
                     0xFF000000.toInt()
                 } else {
                     0xFF0E0F11.toInt()

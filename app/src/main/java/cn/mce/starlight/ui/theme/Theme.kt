@@ -103,11 +103,11 @@ fun AppTheme(
     content: @Composable () -> Unit,
 ) {
     val accent = AccentTheme.fromName(SettingsStore.accentTheme)
-    val colors = when {
-        darkTheme && SettingsStore.amoledBlack -> accent.amoledScheme()
-        darkTheme -> accent.darkScheme()
-        else -> accent.lightScheme()
-    }
+    val colors = if (darkTheme) accent.amoledScheme() else accent.lightScheme()
+
+
+
+
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {

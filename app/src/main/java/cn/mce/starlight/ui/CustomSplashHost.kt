@@ -83,7 +83,7 @@ fun CustomSplashHost(content: @Composable () -> Unit) {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(if (cn.mce.starlight.core.SettingsStore.amoledBlack) Color.Black else Color(0xFF0E0F11)),
+                        .background(Color.Black),
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(
