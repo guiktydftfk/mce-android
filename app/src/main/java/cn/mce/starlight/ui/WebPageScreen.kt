@@ -26,6 +26,8 @@ fun WebPageScreen(
     Box(Modifier.fillMaxSize()) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
+            // v0.4.9：页面退出时销毁 WebView，避免泄漏与后台继续执行
+            onRelease = { wv -> runCatching { wv.destroy() } },
             factory = { context ->
                 WebView(context).apply {
                     settings.javaScriptEnabled = true
