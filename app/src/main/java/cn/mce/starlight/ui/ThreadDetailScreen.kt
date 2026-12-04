@@ -566,27 +566,6 @@ fun ThreadDetailScreen(
                                     val r = PostActions.unfavorite(tid)
                                     toast = r.message
                                     if (r.ok) {
-                    // v0.4.9：乐观插入自己的回复，先立刻可见；随后后台强制刷新对齐服务端
-                    val myText = replyText.text.trim()
-                    (state as? DetailState.Content)?.let { st ->
-                        val lastPost = st.detail.posts.lastOrNull()
-                        if (myText.isNotBlank() && lastPost != null) {
-                            val local = lastPost.copy(
-                                pid = -System.currentTimeMillis().toInt(),
-                                author = "我",
-                                avatarUrl = cn.mce.starlight.core.SessionStore.avatarUrl,
-                                contentHtml = "",
-                                contentText = myText,
-                                images = emptyList(),
-                                blocks = emptyList(),
-                                floorLabel = "刚刚",
-                                dateText = "刚刚",
-                                isOp = false,
-                            )
-                            state = DetailState.Content(st.detail.copy(posts = st.detail.posts + local))
-                            runCatching { detailListState.scrollToItem(st.detail.posts.size) }
-                        }
-                    }
                                         favOverride = false
                                         cn.mce.starlight.core.PostFavoriteStore.remove(tid)
                                     }
@@ -1176,6 +1155,27 @@ fun ThreadDetailScreen(
                 sending = false
                 toast = r.message
                 if (r.ok) {
+                    // v0.4.9：乐观插入自己的回复，先立刻可见；随后后台强制刷新对齐服务端
+                    val myText = replyText.text.trim()
+                    (state as? DetailState.Content)?.let { st ->
+                        val lastPost = st.detail.posts.lastOrNull()
+                        if (myText.isNotBlank() && lastPost != null) {
+                            val local = lastPost.copy(
+                                pid = -System.currentTimeMillis().toInt(),
+                                author = "我",
+                                avatarUrl = cn.mce.starlight.core.SessionStore.avatarUrl,
+                                contentHtml = "",
+                                contentText = myText,
+                                images = emptyList(),
+                                blocks = emptyList(),
+                                floorLabel = "刚刚",
+                                dateText = "刚刚",
+                                isOp = false,
+                            )
+                            state = DetailState.Content(st.detail.copy(posts = st.detail.posts + local))
+                            runCatching { detailListState.scrollToItem(st.detail.posts.size) }
+                        }
+                    }
                     replyText = TextFieldValue("")
                     replyTo = null
                     replyImages.clear()
