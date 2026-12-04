@@ -269,6 +269,20 @@ object UpdateClient {
         return runCatching { context.startActivity(legacyIntent) }.isSuccess
     }
 
+    /** v0.4.9：计算文件 SHA-256（十六进制小写） */
+    fun sha256Of(file: File): String = runCatching {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { ins ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = ins.read(buf)
+                if (n <= 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        md.digest().joinToString("") { "%02x".format(it) }
+    }.getOrDefault("")
+
     /** 已下载但未安装的包 */
     fun pendingApk(context: Context): File? = SettingsStore.downloadedApkPath
         ?.let { File(it) }
