@@ -54,6 +54,8 @@ object NotifyHelper {
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_email)
+            // v0.4.9：锁屏只显示占位，不暴露私信内容
+            .setVisibility(androidx.core.app.NotificationCompat.VISIBILITY_PRIVATE)
             .setContentTitle("MCE 星光班")
             .setContentText("你有 $count 条未读私信")
             .setNumber(count)
@@ -76,6 +78,8 @@ object NotifyHelper {
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
+            // v0.4.9：提醒内容默认在锁屏隐藏
+            .setVisibility(androidx.core.app.NotificationCompat.VISIBILITY_PRIVATE)
             .setContentTitle("MCE 星光班 · 新提醒")
             .setContentText(preview ?: "你有 $count 条新提醒（@ / 回复 / 系统）")
             .setNumber(count)
