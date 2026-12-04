@@ -30,6 +30,10 @@ fun WebPageScreen(
                 WebView(context).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
+                    // v0.4.9：WebView 加固——禁止文件/内容访问与本机调试
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
+                    android.webkit.WebView.setWebContentsDebuggingEnabled(false)
                     webViewClient = WebViewClient()
                     val cm = CookieManager.getInstance()
                     cm.setAcceptCookie(true)
