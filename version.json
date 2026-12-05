@@ -6,16 +6,16 @@
     "emergency":  false,
     "apk":  "https://gh-proxy.com/https://raw.githubusercontent.com/guiktydftfk/mce-android/main/release/MCE-latest.apk",
     "canary":  {
-                   "versionName":  "0.4.8",
-                   "versionCode":  57,
-    "sha256":  "81B624F7A675016F831D96AE0905F27D2B617FD17825AF5126195DC7C142C864",
+                   "versionName":  "0.4.9-beta",
+                   "versionCode":  59,
+                   "sha256":  "0CB9D10A6F67ED180BFA54A63C661F8E6F0DC88DBF9D61A6467C8596D5B7016F",
                    "uids":  [
                                 2549,
                                 3303,
                                 4146,
                                 2782
                             ],
-                   "notes":  "0.4.8 正式版更新：\n- 新增「取消收藏」：帖子详情按真实状态显示收藏/取消收藏；我的收藏每项可取消\n- 他人主页星光值显示精确值（读取电脑版统计信息，如 23345；支持万/千单位）\n- 应用图标：小胖星透明抠图、保留五官、缩小占位，去掉自动黑/白底板\n- 启动页：内置品牌启动页（小胖星 + MCE 星光班 + 标语）；夜间固定深色，不再白屏\n- 图片缓存为空（刚安装/刚清缓存）时启动页停留 2 秒，首页在背后同时加载\n- 板块列表缩略图改用列表页自带的 200x180 小图，不再逐帖抓整页——肇庆等图片板块明显变快\n- 设置新增：清除自定义背景 / 清除启动页首图（同时删除本地图片文件）\n- vivo/iQOO 安装引导：提示点「authorize its installation」，缺安装权限可一键去设置\n- 私信气泡里的网址可点击，点击用系统浏览器打开",
-                   "apk":  "https://gh-proxy.com/https://raw.githubusercontent.com/guiktydftfk/mce-android/main/release/MCE-latest.apk"
+                   "notes":  "0.4.9-beta 内测更新：\n- 深色模式默认纯黑（移除 AMOLED 开关）\n- 首屏图片门控：图片缓存为空时骨架最多 2 秒/前 3 图就绪即显示；遮罩期间点击不再穿透\n- 低数据流量模式：更新仅 WiFi 下载，失败可「浏览器打开」兜底\n- 图片上传进度：发帖/回帖显示百分比\n- 收藏更新提醒：打开收藏页显示「有新回复 · N」\n- 私信链接可点击，含链接消息可长按选中（两者已实测不冲突）\n- 开发者留言默认关闭（开发者显式开启才弹一次）\n- 更新包 SHA-256 校验：与清单不一致则删除并提示\n- WebView 加固：禁止文件/内容访问与混合内容、站外链接交系统浏览器、退出即销毁\n- 通知锁屏隐私：私信/提醒通知不显示内容\n- 更新弹窗文本区 280→220dp\n- 回帖即时可见：发送成功强制刷新并滚到底，本地先插入再后台对齐",
+                   "apk":  "https://gh-proxy.com/https://raw.githubusercontent.com/guiktydftfk/mce-android/main/release/canary/MCE-starlight-v0.4.9-beta.apk"
                }
 }
