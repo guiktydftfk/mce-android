@@ -1,6 +1,8 @@
 package cn.mce.starlight.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -344,7 +346,7 @@ fun PagedThreadList(
                         FeedCard(
                             thread = thread,
                             thumbUrl = thumbs[thread.id],
-                            onClick = { onOpenThread(thread) },
+                            onClick = { if (!gateVisible) onOpenThread(thread) },
                             onThumbLoaded = {
                                 if (gateVisible) {
                                     gateLoaded++
@@ -384,11 +386,17 @@ fun PagedThreadList(
         }
 
         if (gateVisible) {
-            // 复用列表骨架盖在真实列表上：图片/数据在背后继续加载
+            // 复用列表骨架盖在真实列表上：图片/数据在背后继续加载。
+            // v0.4.9：遮罩必须吃掉触摸事件——之前只有 background，点击会穿透到下面的卡片，
+            // 骨架期间点屏幕会直接打开一个用户根本看不见的帖子。
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background),
+                    .background(MaterialTheme.colorScheme.background)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { },
             ) {
                 ThreadListSkeleton(topPadding = topPadding, horizontalPadding = horizontalPadding)
             }
