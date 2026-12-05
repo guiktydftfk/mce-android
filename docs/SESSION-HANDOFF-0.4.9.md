@@ -2,9 +2,18 @@
 
 ## 仓库与分支
 - 仓库：`D:\大D老师的地盘\mce-android-v034`
-- 当前分支：`wip/0.4.9`（已推送；本次新增提交见文末）
-- 版本：`0.4.9-dev / 58`（未发布；用户明确「不发测试版」）
+- 当前分支：`wip/0.4.9`（与 `main` 同一提交，均已推送）
+- 版本：`0.4.9-beta / 59`（**已发布灰度**，2026-12-05；正式版仍为 0.4.8 / 57）
 - 线上正式版：`0.4.8 / 57`（SHA256 `81B624F7A675016F831D96AE0905F27D2B617FD17825AF5126195DC7C142C864`）
+- 灰度包：`release/canary/MCE-starlight-v0.4.9-beta.apk`（SHA256 `0CB9D10A6F67ED180BFA54A63C661F8E6F0DC88DBF9D61A6467C8596D5B7016F`）
+
+## 发布记录
+- **2026-12-05 · 0.4.9-beta / 59 灰度发布**（提交 `92828b0`，`main` + `wip/0.4.9` 已推送）
+  - `version.json`：仅改 `canary` 段（versionName/versionCode/sha256/apk/notes），正式段保持 0.4.8 / 57 不动
+  - 灰度名单：`2549, 3303, 4146, 2782`（沿用）
+  - 灰度包 URL：`.../main/release/canary/MCE-starlight-v0.4.9-beta.apk`（`git add -f`，`.gitignore` 里有 `*.apk`）
+  - 真机验证：安装后 `0.4.9-beta（59）· 灰度测试通道`，首页正常；应用内「设置 → 检查更新」返回「已是最新版本」，说明线上清单可达
+  - 单测 208 全通过；代码与 26/26 冒烟通过的版本一致，只改了版本号
 
 ## 已完成（本分支）
 ### 0.4.9 功能/优化
@@ -104,7 +113,8 @@
 
 ## 当前验证状态
 - 单元测试：**208 全通过**（`quickcheck.ps1 -WithTests` + `run-tests.ps1`）
-- 冒烟：**26/26 通过**（最终 APK，连续两轮）
+- 冒烟：**26/26 通过**（最终代码，连续两轮；beta 只改版本号，未重跑冒烟）
+- Beta 包：安装后版本 `0.4.9-beta（59）· 灰度测试通道`，首页加载正常；应用内检查更新返回「已是最新版本」
 - 无 App 崩溃日志
 
 ## 待办（新会话优先）
@@ -114,18 +124,26 @@
 4. 复核「楼层长按菜单」可触发区域（正文上的长按会被 `ClickableText` 吃掉）
 5. `WebPageScreen` / `Route.Web` 死代码：删除，或补 `WebChromeClient` 后再接回
 6. `ScanScreen` 选图（`content://` + `allowContentAccess=false`）待实测
-7. 发布准备：改版本号、更新 `version.json`（含 sha256）、README、打包归档
+7. **0.4.9 转正式版**：灰度观察无问题后，把 `version.json` 正式段转 0.4.9（同步 sha256）、
+   归档 `release/MCE-latest.apk` + `MCE-starlight-v0.4.9-stable.apk`、更新 `SHA256SUMS.txt` 与 README
+   （`.diagnostics/release-channel.ps1 -Mode promote ...` 可做大部分；注意它会 `git add -A`）
 
 ## 常用命令（workdir `D:\大D老师的地盘`）
 - 编译检查：`powershell -File .diagnostics/quickcheck.ps1`（加 `-WithTests` 编单测）
 - 单测：`powershell -File .diagnostics/run-tests.ps1`
-- 构建：`powershell -File .diagnostics/build-quick.ps1`
+- 构建（带 lint，发布用）：`powershell -File mce-android-v034\scripts\build-apk.ps1`
+- 快速构建（跳过 lint）：`powershell -File .diagnostics/build-quick.ps1`
 - 冒烟：`powershell -File .diagnostics/smoke.ps1 -Apk mce-android-v034\app\build\outputs\apk\release\app-release.apk`
   （设备序列号自动探测；也可显式 `-Serial emulator-5554`）
 - 模拟器：MuMu `D:\mumu\MuMuPlayer\nx_main\MuMuManager.exe control -v 0 launch`
   （adb 端口通常是 `127.0.0.1:16384`；旧文档写的 7555 已不可用）
-- 推送：先起 `diagnostics/ssh-tunnel.ps1`，`git push origin wip/0.4.9`
+- 推送：git 需要原生 OpenSSH（GitHub Desktop 自带 git 会因 cygwin 管道报 Win32 error 5）：
+  ```powershell
+  $env:GIT_SSH="C:\Windows\System32\OpenSSH\ssh.exe"; $env:GIT_SSH_VARIANT="ssh"
+  git push origin wip/0.4.9; git push origin main
+  ```
 
 ## 备注
 - 测试贴（用户提供，勿乱发）：`tid=38060`「apptest_poll_v032」，作者 流云闲鹿
 - 会话中所有「发私信/回帖」类验证均未写论坛数据；私信手势用的是本机注入的假消息（测试代码已删除）
+- 灰度包在 `.gitignore` 的 `*.apk` 规则内，归档时必须 `git add -f release/canary/xxx.apk`
