@@ -76,7 +76,7 @@ object NotifyHelper {
             context, 1, launch,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID_NOTICE)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             // v0.4.9：提醒内容默认在锁屏隐藏
             .setVisibility(androidx.core.app.NotificationCompat.VISIBILITY_PRIVATE)

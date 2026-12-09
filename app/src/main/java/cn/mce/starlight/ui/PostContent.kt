@@ -8,6 +8,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.clickable
@@ -90,6 +94,41 @@ import cn.mce.starlight.data.SmileyClient
 import cn.mce.starlight.data.ThreadDetail
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * v0.4.9-beta2：在 Initial 阶段（父 → 子）自己检测长按。
+ *
+ * 楼层正文用的是 `ClickableText`，它会在 Main 阶段把长按事件吃掉，
+ * 外层卡片的 `combinedClickable(onLongClick=…)` 永远收不到 —— 表现就是「正文上长按没反应，
+ * 只有点空白处才偶尔能弹出楼层菜单」。这里抢在子级之前计时：按住超过系统长按时长且没有移动就触发，
+ * 触发后把这次按下的剩余事件吞掉，避免松手时正文里的链接再被点一次。
+ */
+private fun Modifier.longPressEarly(onLongPress: () -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val held: Boolean? = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull() ?: return@withTimeoutOrNull false
+                // 抬起 或 移动（滚动）都说明不是长按
+                if (change.changedToUpIgnoreConsumed()) return@withTimeoutOrNull false
+                if (change.position != change.previousPosition) return@withTimeoutOrNull false
+            }
+            @Suppress("UNREACHABLE_CODE")
+            false
+        }
+        if (held == null) {
+            onLongPress()
+            var up = false
+            while (!up) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                event.changes.forEach { it.consume() }
+                up = event.changes.all { it.changedToUpIgnoreConsumed() }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun PostItem(
@@ -117,7 +156,9 @@ internal fun PostItem(
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
             .then(
                 if (onLongPress == null) Modifier
-                else Modifier.combinedClickable(onClick = {}, onLongClick = onLongPress),
+                else Modifier
+                    .longPressEarly(onLongPress)
+                    .combinedClickable(onClick = {}, onLongClick = onLongPress),
             ),
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp)) {

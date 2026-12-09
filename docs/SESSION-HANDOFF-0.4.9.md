@@ -3,11 +3,16 @@
 ## 仓库与分支
 - 仓库：`D:\大D老师的地盘\mce-android-v034`
 - 当前分支：`wip/0.4.9`（与 `main` 同一提交，均已推送）
-- 版本：`0.4.9-beta / 59`（**已发布灰度**，2026-12-05；正式版仍为 0.4.8 / 57）
+- 版本：`0.4.9-beta2 / 60`（**已发布灰度**，2026-12-09；正式版仍为 0.4.8 / 57）
 - 线上正式版：`0.4.8 / 57`（SHA256 `81B624F7A675016F831D96AE0905F27D2B617FD17825AF5126195DC7C142C864`）
-- 灰度包：`release/canary/MCE-starlight-v0.4.9-beta.apk`（SHA256 `0CB9D10A6F67ED180BFA54A63C661F8E6F0DC88DBF9D61A6467C8596D5B7016F`）
+- 灰度包：`release/canary/MCE-starlight-v0.4.9-beta2.apk`（SHA256 `D40308525A7C54F8C26A21E21FF54612DCD34463722C0EBBA58E4DBFDE53BC80`）
 
 ## 发布记录
+- **2026-12-09 · 0.4.9-beta2 / 60 灰度修复发布**
+  - 修复 4 个已验证问题 + 删掉死代码（见下「beta2 修复」）
+  - `version.json`：只改 canary 段（60 / sha256 `D4030852…` / canary 包 URL），正式段仍为 0.4.8 / 57
+  - 灰度名单沿用 `2549, 3303, 4146, 2782`
+  - 验证：单测 **216**（+8 `LocalReplyMergeTest`）；楼层长按、更新拦截弹窗、「仍要下载」均真机验证；冒烟 26/26
 - **2026-12-05 · 0.4.9-beta / 59 灰度发布**（提交 `92828b0`，`main` + `wip/0.4.9` 已推送）
   - `version.json`：仅改 `canary` 段（versionName/versionCode/sha256/apk/notes），正式段保持 0.4.8 / 57 不动
   - 灰度名单：`2549, 3303, 4146, 2782`（沿用）
@@ -24,6 +29,13 @@
 - 收藏更新提醒：打开收藏页比对前 3 条回复数，显示「有新回复 · N」（`8de9aa1`、`1eedf98`）
 - 私信链接可点击 + 含链接消息可长按选中（`a9adc42`）
 - 首屏门控遮罩吃掉触摸事件，修掉骨架期间点击穿透（本次会话）
+
+### beta2 修复（0.4.9-beta2 / 60）
+- **低数据流量模式·更新**：`UpdateNetworkPolicy.canDownloadNow()` 在 beta1 里只有定义和单测、**没有任何调用点**，实际从未生效。现在 `startUpdate()` 接入策略；移动网络下弹窗切成「仍要下载 / 取消」，可显式用流量覆盖（真机用假更新验证了拦截文案与强制下载路径）
+- **提醒通知频道**：`NotifyHelper.notifyNotice()` 误用 `CHANNEL_ID`（未读私信），导致「提醒通知」与「未读私信通知」无法分别静音；改为 `CHANNEL_ID_NOTICE`
+- **楼层长按菜单**：正文的 `ClickableText` 会吃掉长按，外层 `combinedClickable` 始终收不到。新增 `Modifier.longPressEarly`（在 Initial 阶段计时，命中后吞掉本次按下的剩余事件），真机验证正文长按能弹出「复制链接 / 举报 / 只看该作者」，滚动不受影响
+- **乐观回复不再被覆盖**：服务端索引比刷新慢时，刷新结果会整表替换掉本地刚插入的楼层。新增 `LocalReplyMerge`（同 pid 或 同 uid+同正文 才算对齐），未对齐的本地楼层继续保留到服务端返回；+8 单测
+- **死代码清理**：删除 `WebPageScreen.kt` 与 `Route.Web` 路由分支（举报/编辑早已是原生表单，无入口）
 
 ### 0.4.9 安全/体验（按优先级）
 - 开发者留言：内置留言 + 已读持久化；**默认关闭**，仅开发者设置 MESSAGE 并 ENABLED=true 后才弹一次（`7a9d70f`）
@@ -112,19 +124,16 @@
 ---
 
 ## 当前验证状态
-- 单元测试：**208 全通过**（`quickcheck.ps1 -WithTests` + `run-tests.ps1`）
-- 冒烟：**26/26 通过**（最终代码，连续两轮；beta 只改版本号，未重跑冒烟）
-- Beta 包：安装后版本 `0.4.9-beta（59）· 灰度测试通道`，首页加载正常；应用内检查更新返回「已是最新版本」
+- 单元测试：**216 全通过**（208 + 8 个 `LocalReplyMergeTest`；`quickcheck.ps1 -WithTests` + `run-tests.ps1`）
+- 冒烟：**26/26 通过**（beta2 最终包；竖屏一轮 + 横屏一轮均全过）
+- beta2 真机：楼层正文长按弹出「复制链接 / 举报 / 只看该作者」；更新弹窗在「移动网络 + 低数据模式」下显示暂停文案与「仍要下载」，点「仍要下载」能正常进入下载；滚动、链接点击未受影响
 - 无 App 崩溃日志
 
 ## 待办（新会话优先）
 1. **sha256**：下次发版必须同步 `version.json`，否则更新会被全部拦下
-2. 低流量模式移动网络无「仍要下载」覆盖入口
-3. 乐观回复在服务端延迟时可能被刷新覆盖消失
-4. 复核「楼层长按菜单」可触发区域（正文上的长按会被 `ClickableText` 吃掉）
-5. `WebPageScreen` / `Route.Web` 死代码：删除，或补 `WebChromeClient` 后再接回
-6. `ScanScreen` 选图（`content://` + `allowContentAccess=false`）待实测
-7. **0.4.9 转正式版**：灰度观察无问题后，把 `version.json` 正式段转 0.4.9（同步 sha256）、
+2. `ScanScreen` 选图（`content://` + `allowContentAccess=false`）待实测
+3. 更新下载失败后的重试/续传（目前只有备用源切换一次）
+4. **0.4.9 转正式版**：灰度观察无问题后，把 `version.json` 正式段转 0.4.9（同步 sha256）、
    归档 `release/MCE-latest.apk` + `MCE-starlight-v0.4.9-stable.apk`、更新 `SHA256SUMS.txt` 与 README
    （`.diagnostics/release-channel.ps1 -Mode promote ...` 可做大部分；注意它会 `git add -A`）
 

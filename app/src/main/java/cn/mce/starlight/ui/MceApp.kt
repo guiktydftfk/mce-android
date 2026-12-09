@@ -104,8 +104,6 @@ sealed interface Route {
     /** v0.4.6：收藏分组/备注 */
     data object FavoriteGroups : Route
     data object BoardFavorites : Route
-    /** v0.4.4：内置 WebView 页面（举报 / 编辑等网页表单） */
-    data class Web(val url: String, val title: String) : Route
     data object FriendQr : Route
     data class Pm(val touid: Int, val name: String) : Route
     data object Scan : Route
@@ -232,6 +230,8 @@ fun MceApp() {
     var deferredUpdate by remember { mutableStateOf<UpdateClient.Release?>(null) }
     var feedEnterCount by remember { mutableIntStateOf(0) }
     var updateRelease by remember { mutableStateOf<UpdateClient.Release?>(null) }
+    // v0.4.9-beta2：低数据流量模式 + 移动网络时暂停下载；置 true 后弹窗显示「仍要下载」
+    var updateBlockedByNetwork by remember { mutableStateOf(false) }
     var updateDownloading by remember { mutableStateOf(false) }
     var updateProgress by remember { mutableIntStateOf(0) }
     var updateError by remember { mutableStateOf<String?>(null) }
@@ -273,14 +273,23 @@ fun MceApp() {
     }
 
     /** 下载并拉起安装（普通更新与紧急更新共用；紧急更新只是不需要用户先点「立即更新」） */
-    fun startUpdate(release: UpdateClient.Release) {
+    fun startUpdate(release: UpdateClient.Release, force: Boolean = false): Boolean {
         val url = release.apkUrl
         if (url.isNullOrBlank()) {
             updateError = "缺少更新下载地址"
             updateRelease = release
-            return
+            return false
         }
-        if (updateDownloading) return
+        if (updateDownloading) return false
+        // v0.4.9-beta2：低数据流量模式下只在 WiFi / 不计费网络下载（0.4.9 里策略写好了但没接线），
+        // 移动网络时先暂停并把弹窗切到「仍要下载」态，用户可显式覆盖。
+        if (!force && !cn.mce.starlight.core.UpdateNetworkPolicy.canDownloadNow(context)) {
+            updateBlockedByNetwork = true
+            updateError = null
+            updateRelease = release
+            return false
+        }
+        updateBlockedByNetwork = false
         updateDownloading = true
         updateError = null
         updateProgress = 0
@@ -331,6 +340,7 @@ fun MceApp() {
                 updateRelease = release
             }
         }
+        return true
     }
 
     fun checkUpdate(silent: Boolean, deferDialog: Boolean = false) {
@@ -346,8 +356,9 @@ fun MceApp() {
                     if (release.emergency && SettingsStore.urgentHandledCode != release.versionCode) {
                         SettingsStore.markUrgentHandled(release.versionCode)
                         SettingsStore.clearSnooze()
-                        appToast = "紧急更新 ${release.versionName}：正在自动下载…"
-                        startUpdate(release)
+                        // v0.4.9-beta2：移动网络 + 低数据模式时不会真的开始下载，别提示「正在下载」
+                        val started = startUpdate(release)
+                        if (started) appToast = "紧急更新 ${release.versionName}：正在自动下载…"
                     } else if (release.emergency) {
                         // 该紧急版本已自动处理过：不再重复下载 / 弹安装器
                     } else if (SettingsStore.isUpdateSnoozed()) {
@@ -855,12 +866,6 @@ fun MceApp() {
                 }
             }
 
-            is Route.Web -> WebPageScreen(
-                url = current.url,
-                title = current.title,
-                onMenu = ::openDrawer,
-            )
-
             is Route.FavoriteGroups -> FavoriteGroupsScreen(
                 onMenu = ::openDrawer,
                 onOpenThread = { tid, title -> push(Route.Thread(tid, title)) },
@@ -1221,11 +1226,17 @@ fun MceApp() {
                 cn.mce.starlight.core.InstallGate.openUnknownSourcesSettings(context)
             },
             onUpdate = { startUpdate(release) },
+            networkBlocked = updateBlockedByNetwork,
+            onForceDownload = { startUpdate(release, force = true) },
             onSnooze = {
                 SettingsStore.snoozeUpdates(7)
                 updateRelease = null
+                updateBlockedByNetwork = false
             },
-            onDismiss = { updateRelease = null },
+            onDismiss = {
+                updateRelease = null
+                updateBlockedByNetwork = false
+            },
         )
     }
 }

@@ -6,16 +6,16 @@
     "emergency":  false,
     "apk":  "https://gh-proxy.com/https://raw.githubusercontent.com/guiktydftfk/mce-android/main/release/MCE-latest.apk",
     "canary":  {
-                   "versionName":  "0.4.9-beta",
-                   "versionCode":  59,
-                   "sha256":  "0CB9D10A6F67ED180BFA54A63C661F8E6F0DC88DBF9D61A6467C8596D5B7016F",
+                   "versionName":  "0.4.9-beta2",
+                   "versionCode":  60,
+                   "sha256":  "D40308525A7C54F8C26A21E21FF54612DCD34463722C0EBBA58E4DBFDE53BC80",
                    "uids":  [
                                 2549,
                                 3303,
                                 4146,
                                 2782
                             ],
-                   "notes":  "0.4.9-beta 内测更新：\n- 深色模式默认纯黑（移除 AMOLED 开关）\n- 首屏图片门控：图片缓存为空时骨架最多 2 秒/前 3 图就绪即显示；遮罩期间点击不再穿透\n- 低数据流量模式：更新仅 WiFi 下载，失败可「浏览器打开」兜底\n- 图片上传进度：发帖/回帖显示百分比\n- 收藏更新提醒：打开收藏页显示「有新回复 · N」\n- 私信链接可点击，含链接消息可长按选中（两者已实测不冲突）\n- 开发者留言默认关闭（开发者显式开启才弹一次）\n- 更新包 SHA-256 校验：与清单不一致则删除并提示\n- WebView 加固：禁止文件/内容访问与混合内容、站外链接交系统浏览器、退出即销毁\n- 通知锁屏隐私：私信/提醒通知不显示内容\n- 更新弹窗文本区 280→220dp\n- 回帖即时可见：发送成功强制刷新并滚到底，本地先插入再后台对齐",
-                   "apk":  "https://gh-proxy.com/https://raw.githubusercontent.com/guiktydftfk/mce-android/main/release/canary/MCE-starlight-v0.4.9-beta.apk"
+                   "notes":  "0.4.9-beta2 内测修复：\n- 低数据流量模式：更新现在真的只在 WiFi/不计费网络下载（beta1 里策略写了但没接线）；移动网络下弹窗提供「仍要下载」入口\n- 提醒通知改用独立频道：现在可以和「未读私信」分别静音（之前两者共用一个频道）\n- 楼层长按菜单：在正文上长按也能弹出「复制链接 / 举报 / 只看该作者」（之前点正文没反应）\n- 刚发的回复：服务端索引慢时不再被刷新覆盖消失，会一直保留到服务端返回为止\n- 清理：移除已停用的内置网页页（举报/编辑早已是原生表单）\n- 其余内容与 0.4.9-beta 相同",
+                   "apk":  "https://gh-proxy.com/https://raw.githubusercontent.com/guiktydftfk/mce-android/main/release/canary/MCE-starlight-v0.4.9-beta2.apk"
                }
 }

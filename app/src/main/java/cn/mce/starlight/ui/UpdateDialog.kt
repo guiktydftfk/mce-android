@@ -21,6 +21,9 @@ import cn.mce.starlight.data.UpdateClient
  * v0.4.8：vivo/iQOO 的 Super Care 会拦截未注册应用的安装，这里提前说明
  * 「点 authorize its installation 授权安装 / 关闭 i管家 安装安全检测」，
  * 并在缺少「安装未知应用」权限时提供一键去设置。
+ *
+ * v0.4.9-beta2：低数据流量模式 + 移动网络时暂停下载，弹窗切到「仍要下载」态，
+ * 用户可显式用流量覆盖（此前策略函数写好了但没接线，实际从没生效）。
  */
 @Composable
 fun UpdateDialog(
@@ -31,8 +34,10 @@ fun UpdateDialog(
     emergency: Boolean = false,
     vivoHint: Boolean = false,
     installPermissionMissing: Boolean = false,
+    networkBlocked: Boolean = false,
     onOpenInstallSettings: () -> Unit = {},
     onUpdate: () -> Unit,
+    onForceDownload: () -> Unit = {},
     onSnooze: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -48,6 +53,10 @@ fun UpdateDialog(
                             appendLine()
                         }
                         when {
+                            networkBlocked -> append(
+                                "当前使用移动网络，已按「低数据流量模式」暂停下载更新。\n" +
+                                    "可以等连上 WiFi 再更新，或点「仍要下载」使用流量下载。",
+                            )
                             downloadError != null -> append("下载失败：$downloadError")
                             downloading -> append("正在后台下载… $progress%")
                             emergency -> append("这是标记为紧急的版本，已开始自动下载；下载完成后会拉起系统安装器（需点一次「安装」）。")
@@ -81,12 +90,20 @@ fun UpdateDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = !downloading, onClick = onUpdate) {
-                Text(if (downloading) "下载中 $progress%" else "立即更新")
+            if (networkBlocked) {
+                TextButton(enabled = !downloading, onClick = onForceDownload) { Text("仍要下载") }
+            } else {
+                TextButton(enabled = !downloading, onClick = onUpdate) {
+                    Text(if (downloading) "下载中 $progress%" else "立即更新")
+                }
             }
         },
         dismissButton = {
-            TextButton(enabled = !downloading, onClick = onSnooze) { Text("暂停 7 天") }
+            if (networkBlocked) {
+                TextButton(enabled = !downloading, onClick = onDismiss) { Text("取消") }
+            } else {
+                TextButton(enabled = !downloading, onClick = onSnooze) { Text("暂停 7 天") }
+            }
         },
     )
 }

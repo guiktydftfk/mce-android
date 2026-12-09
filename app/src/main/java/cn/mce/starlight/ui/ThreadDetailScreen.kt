@@ -153,6 +153,9 @@ fun ThreadDetailScreen(
     var replyText by remember { mutableStateOf(TextFieldValue("")) }
     var replyTo by remember { mutableStateOf<Post?>(null) }
     var sending by remember { mutableStateOf(false) }
+    // v0.4.9-beta2：回帖成功后本地先插入的楼层。服务端索引比刷新慢时，刷新会把它们冲掉；
+    // 这里单独留存，刷新后只要服务端还没返回同一条，就继续续在列表末尾。
+    var pendingLocalReplies by remember(tid) { mutableStateOf(listOf<Post>()) }
     var toast by remember { mutableStateOf<String?>(null) }
     // v0.4.8：需要密码的帖子
     var passwordInput by remember { mutableStateOf("") }
@@ -295,8 +298,12 @@ fun ThreadDetailScreen(
                 } else {
                     d
                 }
-                state = if (merged.posts.isEmpty()) DetailState.Error("没有解析到楼层内容")
-                else DetailState.Content(merged)
+                // v0.4.9-beta2：服务端还没索引到的新回复继续保留在末尾，避免「刚发的回复一刷新就消失」
+                val stillPending = cn.mce.starlight.data.LocalReplyMerge.stillPending(pendingLocalReplies, merged.posts)
+                pendingLocalReplies = stillPending
+                val finalPosts = if (stillPending.isEmpty()) merged.posts else merged.posts + stillPending
+                state = if (finalPosts.isEmpty()) DetailState.Error("没有解析到楼层内容")
+                else DetailState.Content(merged.copy(posts = finalPosts))
             }
             .onFailure { e ->
                 // v0.4.4：失败原因记入诊断日志（自检报告可见），不再静默吞掉
@@ -1162,6 +1169,7 @@ fun ThreadDetailScreen(
                         if (myText.isNotBlank() && lastPost != null) {
                             val local = lastPost.copy(
                                 pid = -System.currentTimeMillis().toInt(),
+                                uid = cn.mce.starlight.core.SessionStore.uid,
                                 author = "我",
                                 avatarUrl = cn.mce.starlight.core.SessionStore.avatarUrl,
                                 contentHtml = "",
@@ -1172,6 +1180,7 @@ fun ThreadDetailScreen(
                                 dateText = "刚刚",
                                 isOp = false,
                             )
+                            pendingLocalReplies = pendingLocalReplies + local
                             state = DetailState.Content(st.detail.copy(posts = st.detail.posts + local))
                             runCatching { detailListState.scrollToItem(st.detail.posts.size) }
                         }
