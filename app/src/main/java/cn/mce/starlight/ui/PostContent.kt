@@ -280,7 +280,7 @@ internal fun PostItem(
                     if (isOp) {
                         // 主帖：实心主题色徽标，和回复的浅色楼层号明显区分
                         Text(
-                            "主题帖",
+                            "正文",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimary,
