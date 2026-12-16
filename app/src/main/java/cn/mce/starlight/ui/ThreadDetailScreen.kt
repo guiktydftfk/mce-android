@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -774,9 +775,13 @@ fun ThreadDetailScreen(
                 if (opOnly) shownPosts = shownPosts.filter { it.isOp }
                 onlyAuthor?.let { a -> shownPosts = shownPosts.filter { it.author == a } }
                 if (reverseOrder) shownPosts = shownPosts.reversed()
-                items(shownPosts, key = { it.pid }) { post ->
+                // v0.4.9.1：主题帖与回复分开呈现——回复计数用于「全部回复 · N」分节标题
+                val replyCount = shownPosts.count { !it.isOp }
+                itemsIndexed(shownPosts, key = { _, post -> post.pid }) { idx, post ->
                     PostItem(
                         post = post,
+                        showReplyHeader = !post.isOp && idx > 0 && shownPosts[idx - 1].isOp,
+                        replyCount = replyCount,
                         onReply = {
                             replyTo = post
                             toast = "正在回复 ${post.author}（${post.floorLabel}）"
