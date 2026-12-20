@@ -24,6 +24,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -49,6 +51,8 @@ fun ReplyComposer(
     onPickImage: () -> Unit,
     onOpenSmiley: () -> Unit,
     onOpenMention: () -> Unit,
+    /** v0.4.12：帖子操作行「回复」按钮可聚焦输入框 */
+    focusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -66,7 +70,12 @@ fun ReplyComposer(
                     Text(replyToAuthor?.let { "回复 $it" } ?: "说点什么…")
                 },
                 maxLines = 4,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .then(
+                        if (focusRequester != null) Modifier.focusRequester(focusRequester)
+                        else Modifier,
+                    ),
             )
             Spacer(Modifier.width(8.dp))
             TextButton(

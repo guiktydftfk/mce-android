@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,9 +27,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cn.mce.starlight.R
 import cn.mce.starlight.core.SettingsStore
 import cn.mce.starlight.data.ThreadSummary
 import coil.compose.AsyncImage
@@ -37,10 +41,10 @@ import coil.compose.AsyncImage
  * 结构：头像 + 作者 + 分类标签 + 时间 / 标题 / 摘要 / 大图 / 回复数 + 版块
  * 注意：不使用卡片底色，只在内容间留白（视觉分层靠间距与图片）。
  */
-/** v0.4.6：卡片 meta 只显示「时间 / 阅读 N」，回复数交给底部「回复 N」，避免两处重复 */
+/** v0.4.6：卡片 meta 只显示时间；回复/阅读统一放到底部一行（v0.4.12） */
 private fun metaLabel(thread: ThreadSummary): String {
     val raw = thread.metaText ?: ""
-    val time = raw
+    return raw
         .replace(Regex("""\d+\s*回复"""), "")
         .replace(Regex("""\d+\s*阅读"""), "")
         .replace(Regex("""\s*/\s*$"""), "")
@@ -49,13 +53,6 @@ private fun metaLabel(thread: ThreadSummary): String {
         .trim()
         .trimEnd('/')
         .trim()
-    // v0.4.6：阅读数只用「后台补抓电脑版列表」得到的值；只显示 >0，避免出现「阅读 0」
-    val views = thread.views
-    return when {
-        views != null && views > 0 && time.isNotBlank() -> "$time / 阅读 $views"
-        views != null && views > 0 -> "阅读 $views"
-        else -> time
-    }
 }
 @Composable
 fun FeedCard(
@@ -100,7 +97,8 @@ fun FeedCard(
                 }
             }
             Text(thread.author ?: "匿名", style = MaterialTheme.typography.labelMedium)
-            thread.typeLabel?.let {
+            // v0.4.12：分类标签与底部分板块 tag 重复时只保留底部的
+            thread.typeLabel?.takeIf { it != thread.forumName }?.let {
                 Text(
                     it,
                     style = MaterialTheme.typography.labelSmall,
@@ -168,14 +166,33 @@ fun FeedCard(
                 },
             )
         }
+        // v0.4.12：footer 统一「回复 N · 阅读 N」（无数据显 -），避免卡片间忽有忽无、层次跳动
         Row(verticalAlignment = Alignment.CenterVertically) {
-            thread.replies?.let {
-                Text(
-                    "回复 $it",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Icon(
+                painter = painterResource(R.drawable.ic_comment),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(13.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                thread.replies?.let { "回复 $it" } ?: "回复 -",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.width(10.dp))
+            Icon(
+                painter = painterResource(R.drawable.ic_eye),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(13.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                thread.views?.takeIf { it > 0 }?.let { "阅读 $it" } ?: "阅读 -",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Spacer(Modifier.weight(1f))
             if (showBoard) {
                 thread.forumName?.let {

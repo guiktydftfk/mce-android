@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -170,35 +172,44 @@ fun HomeFeedScreen(
             onOpenThread = onOpenThread,
         )
 
-        ImmersiveTopBar(
-            title = "全部最新",
-            modifier = Modifier.align(Alignment.TopStart),
-            onMenu = onMenu,
-        )
-
-        // 导读分类
-        Row(
+        // v0.4.12：顶栏+导读 tab 改成实底容器（之前是透明渐变叠层，卡片文字会从 tab 缝里漏出来）
+        Column(
             Modifier
+                .align(Alignment.TopStart)
                 .fillMaxWidth()
-                .padding(top = clampTopInset(topInset) + 52.dp, start = 12.dp, end = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                .background(MaterialTheme.colorScheme.surface),
         ) {
-            GUIDE_TABS.forEach { (value, label) ->
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (view == value) MaterialTheme.colorScheme.onPrimaryContainer
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            if (view == value) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.surfaceVariant,
-                        )
-                        .clickable { if (view != value) onViewChange(value) }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                )
+            ImmersiveTopBar(
+                title = "全部最新",
+                onMenu = onMenu,
+                solid = true,
+            )
+
+            // 导读分类
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                GUIDE_TABS.forEach { (value, label) ->
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (view == value) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (view == value) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant,
+                            )
+                            .clickable { if (view != value) onViewChange(value) }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
         }
     }
 }

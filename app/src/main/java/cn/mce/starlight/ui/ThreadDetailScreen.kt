@@ -42,12 +42,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -77,6 +87,9 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import cn.mce.starlight.data.TextKind
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import cn.mce.starlight.data.Boards
@@ -263,6 +276,10 @@ fun ThreadDetailScreen(
 
     // v0.3.6：回帖输入框支持表情 + @ 提及
     var showSmiley by remember { mutableStateOf(false) }
+    // v0.4.12：操作行「更多」下拉 / 打赏明细弹窗 / 回复框聚焦
+    var moreActionsExpanded by remember { mutableStateOf(false) }
+    var showRewardList by remember { mutableStateOf(false) }
+    val replyFocus = remember { FocusRequester() }
     var smileySets by remember { mutableStateOf(emptyList<SmileyClient.SmileySet>()) }
     var smileySetIndex by remember { mutableIntStateOf(0) }
     // v0.4.2：帖子图片点开看大图
@@ -563,21 +580,45 @@ fun ThreadDetailScreen(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 10.dp),
                     )
+                    // v0.4.12：打赏人数可点 → 打开明细
                     s.detail.rewardCount?.let { count ->
                         Text(
-                            "已有 $count 人打赏楼主",
+                            "已有 $count 人打赏楼主 ›",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 16.dp),
+                            modifier = Modifier
+                                .clickable { showRewardList = true }
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
                         )
                     }
-                    // v0.4.7：操作行可横向滑动（右侧「›」渐隐提示，窄屏友好）
-                    ScrollableActionRow(
-                        horizontalPadding = 16,
+                    // v0.4.12：楼层/回复/阅读统计独立一行（原来挤在可横滑操作行末尾会被裁切）
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 2.dp),
+                    ) {
+                        val floorCount = s.detail.posts.size
+                        val replyCount = s.detail.replies ?: (floorCount - 1).coerceAtLeast(0)
+                        Text(
+                            "共 $floorCount 楼 · $replyCount 条回复" + (s.detail.views?.let { " · 阅读 $it" } ?: ""),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    // v0.4.12：高频操作（收藏/分享/赞赏/回复）图标+文字；低频操作进「更多」下拉
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         // v0.4.8：收藏 / 取消收藏（按详情页解析的真实状态切换）
                         val isFav = favOverride ?: cn.mce.starlight.core.FavState.get(tid) ?: s.detail.favorited
-                        TextButton(onClick = {
+                        ThreadActionButton(
+                            icon = Icons.Filled.Star,
+                            label = if (isFav == true) "已收藏" else "收藏",
+                            active = isFav == true,
+                        ) {
                             scope.launch {
                                 if (isFav == true) {
                                     val r = PostActions.unfavorite(tid)
@@ -592,50 +633,91 @@ fun ThreadDetailScreen(
                                     if (r.ok) favOverride = true
                                 }
                             }
-                        }) { Text(if (isFav == true) "取消收藏" else "收藏") }
-                        TextButton(onClick = { showShare = true }) { Text("分享") }
-                        TextButton(onClick = {
-                            val cur = cn.mce.starlight.core.PostFavoriteStore.items()
-                                .firstOrNull { it.tid == tid }
-                            favGroup = cur?.group ?: ""
-                            favNote = cur?.note ?: ""
-                            showFavDialog = true
-                        }) { Text("收藏备注") }
-                        TextButton(onClick = { opOnly = !opOnly }) {
-                            // v0.4.5：只看楼主时显示楼主楼层数
-                            val opCount = s.detail.posts.count { it.isOp }
-                            Text(if (opOnly) "看全部（只看楼主 $opCount 楼）" else "只看楼主")
                         }
-                        TextButton(onClick = { reverseOrder = !reverseOrder }) {
-                            Text(if (reverseOrder) "正序" else "倒序")
-                        }
-                        onlyAuthor?.let { a ->
-                            TextButton(onClick = { onlyAuthor = null }) { Text("取消作者过滤（$a）") }
-                        }
-                        s.detail.posts.takeIf { it.size > 5 }?.let {
-                            TextButton(onClick = { showToc = true }) { Text("目录") }
-                        }
-                        TextButton(onClick = { showJump = true }) { Text("跳楼") }
-                        TextButton(onClick = { showSearch = true }) { Text("搜索") }
-                        TextButton(onClick = {
-                            // v0.4.7：原生举报（解析真实表单，避免空白页）
-                            scope.launch {
-                                val fid = (state as? DetailState.Content)?.detail?.fid
-                                val f = cn.mce.starlight.data.ReportClient.loadForm(tid, fid, null)
-                                if (f == null) toast = "打开举报失败，请检查网络或登录状态" else reportForm = f
+                        ThreadActionButton(icon = Icons.Filled.Share, label = "分享") { showShare = true }
+                        val opPid = s.detail.posts.firstOrNull()?.pid
+                        if (opPid != null) {
+                            ThreadActionButton(icon = Icons.Filled.ThumbUp, label = "赞赏") {
+                                scope.launch {
+                                    val r = RateClient.loadForm(tid, opPid)
+                                    val f = r.form
+                                    if (f == null) {
+                                        toast = r.message ?: "赞赏表单加载失败（可能未登录）"
+                                    } else {
+                                        rateIsReward = true
+                                        ratePid = opPid
+                                        rateForm = f
+                                    }
+                                }
                             }
-                        }) { Text("举报") }
-
-
-                        // v0.3.10：评论数与楼层数分开显示，避免「回复 6」和「共 7 楼」看起来对不上；
-                        // 楼主不计入回复楼层（见 ThreadDetailParser：楼主=楼主，回复从 1楼 起）。
-                        val floorCount = s.detail.posts.size
-                        val replyCount = s.detail.replies ?: (floorCount - 1).coerceAtLeast(0)
-                        Text(
-                            "共 $floorCount 楼 · $replyCount 条回复" + (s.detail.views?.let { " · 阅读 $it" } ?: ""),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        }
+                        ThreadActionButton(icon = Icons.Filled.Send, label = "回复") {
+                            replyFocus.requestFocus()
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Box {
+                            ThreadActionButton(
+                                icon = Icons.Filled.MoreVert,
+                                label = "更多",
+                                onClick = { moreActionsExpanded = true },
+                            )
+                            DropdownMenu(
+                                expanded = moreActionsExpanded,
+                                onDismissRequest = { moreActionsExpanded = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("收藏备注") },
+                                    onClick = {
+                                        moreActionsExpanded = false
+                                        val cur = cn.mce.starlight.core.PostFavoriteStore.items()
+                                            .firstOrNull { it.tid == tid }
+                                        favGroup = cur?.group ?: ""
+                                        favNote = cur?.note ?: ""
+                                        showFavDialog = true
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (opOnly) "只看楼主（已开启）" else "只看楼主") },
+                                    onClick = { moreActionsExpanded = false; opOnly = !opOnly },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (reverseOrder) "倒序（已开启）" else "倒序") },
+                                    onClick = { moreActionsExpanded = false; reverseOrder = !reverseOrder },
+                                )
+                                onlyAuthor?.let { a ->
+                                    DropdownMenuItem(
+                                        text = { Text("取消作者过滤（$a）") },
+                                        onClick = { moreActionsExpanded = false; onlyAuthor = null },
+                                    )
+                                }
+                                if (s.detail.posts.size > 5) {
+                                    DropdownMenuItem(
+                                        text = { Text("目录") },
+                                        onClick = { moreActionsExpanded = false; showToc = true },
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text("跳楼") },
+                                    onClick = { moreActionsExpanded = false; showJump = true },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("搜索") },
+                                    onClick = { moreActionsExpanded = false; showSearch = true },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("举报") },
+                                    onClick = {
+                                        moreActionsExpanded = false
+                                        scope.launch {
+                                            // v0.4.7：原生举报（解析真实表单，避免空白页）
+                                            val fid = (state as? DetailState.Content)?.detail?.fid
+                                            val f = cn.mce.starlight.data.ReportClient.loadForm(tid, fid, null)
+                                            if (f == null) toast = "打开举报失败，请检查网络或登录状态" else reportForm = f
+                                        }
+                                    },
+                                )
+                            }
+                        }
                     }
                     // v0.4.2：评分 / 打赏卡片（数据来自电脑版页面补抓）
                     s.detail.ratings?.let { ratings ->
@@ -807,6 +889,8 @@ fun ThreadDetailScreen(
                         viewerIndex = list.indexOf(url).coerceAtLeast(0)
                     },
                     onLongPress = { actionPost = post },
+                    // v0.4.12：显式「更多」入口（旧版只靠长按，发现不了）
+                    onMore = { actionPost = post },
                         onRate = {
                             scope.launch {
                                 val r = RateClient.loadForm(tid, post.pid)
@@ -1107,40 +1191,7 @@ fun ThreadDetailScreen(
                 ImageViewerDialog(urls = viewerList, startIndex = viewerIndex) { viewerList = emptyList() }
             }
 
-        // v0.3.10：赞赏（打赏楼主）右下角悬浮按钮；v0.4.8 修复抽取回帖区时被误删
-        detail?.let { d ->
-            val opPid = d.posts.firstOrNull()?.pid
-            if (opPid != null) {
-                TextButton(
-                    onClick = {
-                        scope.launch {
-                            val r = RateClient.loadForm(tid, opPid)
-                            val f = r.form
-                            if (f == null) {
-                                toast = r.message ?: "赞赏表单加载失败（可能未登录）"
-                            } else {
-                                rateIsReward = true
-                                ratePid = opPid
-                                rateForm = f
-                            }
-                        }
-                    },
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 14.dp, bottom = 128.dp)
-                        .background(
-                            MaterialTheme.colorScheme.primaryContainer,
-                            RoundedCornerShape(20.dp),
-                        ),
-                ) {
-                    Text(
-                        "赞赏",
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
-            }
-        }
+        // v0.4.12：赞赏入口移到操作行（原右下角悬浮按钮会遮挡正文/回复链接）
         // v0.4.7：回帖发送逻辑（UI 已抽到 ReplyComposer）
         fun sendReply() {
             val d = detail ?: return
@@ -1226,6 +1277,7 @@ fun ThreadDetailScreen(
                 onPickImage = { pickReplyImages.launch("image/*") },
                 onOpenSmiley = { keyboard?.hide(); showSmiley = true },
                 onOpenMention = { keyboard?.hide(); showMention = true },
+                focusRequester = replyFocus,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
@@ -1337,6 +1389,56 @@ fun ThreadDetailScreen(
         )
     }
 
+    // v0.4.12：打赏明细弹窗（点「已有 N 人打赏楼主」打开）
+    if (showRewardList) {
+        val ratings = (state as? DetailState.Content)?.detail?.ratings
+        AlertDialog(
+            onDismissRequest = { showRewardList = false },
+            title = { Text("打赏/评分明细") },
+            text = {
+                val entries = ratings?.entries.orEmpty()
+                if (entries.isEmpty()) {
+                    Text("暂无明细")
+                } else {
+                    Column(
+                        Modifier
+                            .heightIn(max = 360.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        entries.forEach { e ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(e.name, style = MaterialTheme.typography.bodyMedium)
+                                    e.reason?.takeIf { it.isNotBlank() }?.let {
+                                        Text(
+                                            it,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                Text(
+                                    e.amount,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showRewardList = false }) { Text("关闭") }
+            },
+        )
+    }
+
     // 评分 / 赞赏弹窗
     val form = rateForm
     if (form != null) {
@@ -1367,5 +1469,36 @@ fun ThreadDetailScreen(
                 }
             },
         )
+    }
+}
+
+/** v0.4.12：帖子操作行的紧凑图标按钮（44dp 级别触控 + 图标 + 文字） */
+@Composable
+private fun ThreadActionButton(
+    icon: ImageVector,
+    label: String,
+    active: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val tint = if (active) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = tint)
     }
 }

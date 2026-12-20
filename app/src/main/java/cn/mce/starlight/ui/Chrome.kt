@@ -34,6 +34,8 @@ fun ImmersiveTopBar(
     onAction: (() -> Unit)? = null,
     // v0.4.10：顶栏右侧自定义动作槽（发帖页的「存草稿」图标按钮）
     actions: @Composable RowScope.() -> Unit = {},
+    /** v0.4.12：实底顶栏（首页顶栏+导读 tab 需要实底，避免滚动内容透出来） */
+    solid: Boolean = false,
 ) {
     val surface = MaterialTheme.colorScheme.surface
     // v0.3.10：渐变画刷缓存，避免每次重组都新建 Brush（滚动/重组时可省一次分配）
@@ -45,7 +47,10 @@ fun ImmersiveTopBar(
     Column(
         modifier
             .fillMaxWidth()
-            .background(gradient)
+            .then(
+                if (solid) Modifier.background(surface)
+                else Modifier.background(gradient),
+            )
             .statusBarsPadding(),
     ) {
         Row(

@@ -148,14 +148,25 @@ fun NewThreadScreen(
     val pageScroll = rememberScrollState()
     // v0.4.8：兜底解析草稿（initialDraft 由 MceApp 传入；id 再查一次防止时序问题）
     val entryDraft: Draft? = initialDraft ?: initialDraftId?.let { cn.mce.starlight.core.DraftStore.get(it) }
-    // v0.4.10：没有指定草稿时，自动恢复最近一份未完成草稿（强杀后内容也能找回来）
-    val autoDraft = remember {
+    // v0.4.12：只有「有实质内容」的草稿才自动恢复/询问——标题+正文 ≥10 字或带图；
+    // 1 个字之类的误触残留草稿不再每次打开发帖页就弹「已恢复」
+    val autoDraftCandidate = remember {
         if (entryDraft == null) {
-            DraftStore.drafts.firstOrNull { it.title.isNotBlank() || it.content.isNotBlank() || it.images.isNotEmpty() }
+            DraftStore.drafts.firstOrNull { d ->
+                d.images.isNotEmpty() || (d.title.trim().length + d.content.trim().length) >= 10
+            }
         } else null
     }
-    val draft: Draft? = entryDraft ?: autoDraft
-    var restoredDraftNotice by remember { mutableStateOf(autoDraft != null) }
+    val autoDraftSkipped = autoDraftCandidate?.let {
+        cn.mce.starlight.core.UiMemory.getInt("draft_skip_${it.id}", 0) == 1
+    } ?: false
+    // v0.4.12：有实质草稿时先询问「继续编辑 / 新建空白」，不再直接覆盖新帖现场
+    var pendingRestoreDraft by remember {
+        mutableStateOf(if (autoDraftCandidate != null && !autoDraftSkipped) autoDraftCandidate else null)
+    }
+    var activeDraft by remember { mutableStateOf(entryDraft) }
+    var restoredDraftNotice by remember { mutableStateOf(false) }
+    val draft: Draft? = activeDraft
 
     // 发帖默认板块固定为「综合交流」；从板块页进入时用传入的 fid
     var selectedFid by remember { mutableStateOf(draft?.fid ?: initialFid ?: Boards.default.fid) }
@@ -277,6 +288,7 @@ fun NewThreadScreen(
     // 从草稿（或自动恢复的草稿）恢复内容（只在首次组合时执行；之后用户可自由编辑）
     LaunchedEffect(draft?.id) {
         val d = draft ?: return@LaunchedEffect
+        draftId = d.id
         selectedFid = d.fid
         subject = d.title
         val cur = d.cursor.coerceIn(0, d.content.length)
@@ -311,7 +323,7 @@ fun NewThreadScreen(
                 ),
             )
         }
-        if (autoDraft != null) {
+        if (entryDraft == null) {
             DiagStats.recordCompose("draft_restore")
             draftTip = "已恢复上次未完成的草稿"
         }
@@ -737,6 +749,36 @@ fun NewThreadScreen(
         scope.launch { submit(false) }
     }
 
+    // v0.4.12：自动恢复前先问一句（继续编辑 / 新建空白），不再直接覆盖新帖现场
+    pendingRestoreDraft?.let { d ->
+        AlertDialog(
+            onDismissRequest = {
+                cn.mce.starlight.core.UiMemory.putInt("draft_skip_${d.id}", 1)
+                pendingRestoreDraft = null
+            },
+            title = { Text("发现未完成的草稿") },
+            text = {
+                val preview = d.title.trim().ifBlank { d.content.trim() }.replace('\n', ' ').take(40)
+                Text("「$preview」\n要继续编辑这份草稿，还是新建一篇空白帖子？")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    activeDraft = d
+                    draftId = d.id
+                    pendingRestoreDraft = null
+                    restoredDraftNotice = true
+                }) { Text("继续编辑") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    // 不删除草稿，留在草稿箱；只是本次进程不再重复询问
+                    cn.mce.starlight.core.UiMemory.putInt("draft_skip_${d.id}", 1)
+                    pendingRestoreDraft = null
+                }) { Text("新建空白") }
+            },
+        )
+    }
+
     Box(Modifier.fillMaxSize()) {
     Column(
         Modifier
@@ -766,6 +808,8 @@ fun NewThreadScreen(
                 TextButton(onClick = {
                     draftId?.let { DraftStore.delete(it) }
                     draftId = null
+                    activeDraft = null
+                    pendingRestoreDraft = null
                     subject = ""
                     contentField = TextFieldValue("")
                     pollMode = false

@@ -45,12 +45,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -173,6 +177,8 @@ internal fun PostItem(
     // v0.4.2：点击正文图片 → 全屏大图
     onImageClick: (String) -> Unit = {},
     onLongPress: (() -> Unit)? = null,
+    /** v0.4.12：楼层右上角显式「更多」入口（不再只靠长按） */
+    onMore: (() -> Unit)? = null,
     // 「全部回复」分节标题：只在第一条回复上方显示一次
     showReplyHeader: Boolean = false,
     replyCount: Int = 0,
@@ -201,7 +207,9 @@ internal fun PostItem(
             .padding(horizontal = 10.dp, vertical = if (isOp) 6.dp else 4.dp)
             .clip(cardShape)
             .background(
-                if (isOp) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.62f)
+                // v0.4.12：主帖不再整卡染主题色（深色像棕褐滤镜/浅色像米黄纸张），回归中性底，
+                // 主帖层次改由左侧主色竖条 + 描边 + 「正文」徽章承担
+                if (isOp) MaterialTheme.colorScheme.surface
                 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
             )
             .then(
@@ -308,6 +316,19 @@ internal fun PostItem(
                     }
                 }
             }
+            // v0.4.12：显式「更多」按钮（长按仍是快捷方式）
+            onMore?.let {
+                IconButton(
+                    onClick = it,
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.MoreVert,
+                        contentDescription = "楼层操作",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
         Spacer(Modifier.height(10.dp))
         // v0.3.8 正文：块间留白、正文行距加宽、彩色文字/引用块还原
@@ -332,7 +353,11 @@ internal fun PostItem(
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 380.dp)
+                            // v0.4.12：原来上限 380dp，竖版截图会被压成约 45% 宽的小图；
+                            // 改成约 2/3 屏高，竖图能占满大部分内容宽度
+                            .heightIn(
+                                max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.68f).dp,
+                            )
                             .clip(RoundedCornerShape(12.dp))
                             .clickable { onImageClick(block.url) },
                     )

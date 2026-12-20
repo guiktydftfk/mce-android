@@ -14,6 +14,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -106,11 +110,24 @@ internal fun ImageViewerDialog(
                     )
                 }
             }
+            // v0.4.12：可见的「图片操作」入口（保存/分享不再只靠长按）
+            IconButton(
+                onClick = { showMenu = true },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 8.dp, end = 8.dp),
+            ) {
+                Icon(
+                    Icons.Filled.MoreVert,
+                    contentDescription = "图片操作",
+                    tint = Color.White,
+                )
+            }
             Text(
                 if (urls.size > 1) {
-                    "${pagerState.currentPage + 1}/${urls.size} · 左右滑动 · 双击放大 · 长按保存/分享"
+                    "${pagerState.currentPage + 1}/${urls.size} · 左右滑动 · 双击放大 · 右上角或长按保存/分享"
                 } else {
-                    "双击放大 · 长按保存/分享"
+                    "双击放大 · 右上角或长按保存/分享"
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White.copy(alpha = 0.7f),
