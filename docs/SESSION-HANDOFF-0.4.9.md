@@ -27,6 +27,24 @@
   - 真机验证：安装后 `0.4.9-beta（59）· 灰度测试通道`，首页正常；应用内「设置 → 检查更新」返回「已是最新版本」，说明线上清单可达
   - 单测 208 全通过；代码与 26/26 冒烟通过的版本一致，只改了版本号
 
+## 2026-12-20 · 发帖页第一批优化（未发布，未改版本号）
+> 依据用户给的「发帖页优化清单」，经确认先做第一批：A1 / A3 / B2 / C1 + 本地埋点；A2 暂不做；B4 保持现状（未改）。
+- **A1 分类前置**：主题分类从「发布设置」移到标题下方，横向滚动 Chip 组；未选必选时标题红色「主题分类（必选）」；「发布设置」只留板块选择。
+- **A3 本地草稿**（同意只做本地，不接服务端、不引入 Room）：
+  - `Draft` 扩展字段：categoryId/categoryName、images（aid + 本地备份路径）、高级选项（hiddenReplies/orderType/noticeAuthor/useSign/disableSmiley/parseUrlOff/creditTimes/creditValue）、cursor；
+  - 压缩后的图片另存 `filesDir/draft_images/img_<key>.jpg`，重启后恢复缩略图（来源 Uri 临时授权会失效）；
+  - 自动保存 15s → 停 1.5s 防抖；顶部显示「保存中… / 已保存 HH:mm / 保存失败」；
+  - 进页自动恢复最近一份未完成草稿并提示「已恢复上次未完成的草稿」+「新建空白」（清空并删除该草稿）；
+  - 「直接退出」会删除该草稿，避免下次又恢复；
+  - `DraftStore.persist` 改为 commit 并返回是否成功。
+- **B2 图片九宫格**：3 列缩略图；单张进度（接 `uploadImage` 的 `onProgress`）；失败单独「重试」；删除二次确认；上传中点「发布」仍禁用（`images.none { uploading }`）。
+  - 抓包结论（GET 发帖表单 `debug_composeform_2.html`，未发帖）：表单里**没有** `maxsize / extgroup / typeidrequired / minlength / seccode` 等字段，`typeid` 必选靠后端校验；
+    所以客户端**无法**从表单做大小/类型预校验（不写死限制），改为解析上传失败回包 `DISCUZUPLOAD|1|错误码|…|扩展名|错误类型(ban/perday/数值)|限制字节` → 提示「该图片类型不允许上传 / 图片过大，单张不能超过 X MB/KB」。
+- **C1 深色对比度**：`Theme.kt` 深色方案补 `outline=#3A3A3A`、`onSurface=#EAEAEA`、`onSurfaceVariant=#B0B3B8`、`onBackground`；发帖页输入框 placeholder 降到 `onSurfaceVariant·55%`。
+- **本地埋点**：`DiagStats.recordCompose`（enter / post_ok / post_fail:原因 / draft_restore / draft_save_fail / img_upload_fail），自检报告新增「发帖（本次运行本地计数）」；仅内存计数、重启清零、不上报。
+- 验证：单测 216 全过；冒烟 26/26；真机（MuMu Android 12）验证了分类 Chip、自动保存状态、强杀后恢复、新建空白删除草稿、自检报告 count（`enter=1`）。
+- B4 未改：现有 `adjustResize + imePadding`；MuMu 上软键盘未显示，键盘遮挡未能在本机实测。
+
 ## 已完成（本分支）
 ### 0.4.9 功能/优化
 - AMOLED：删除设置开关，深色模式默认纯黑（`3563995`）

@@ -60,6 +60,11 @@ private val OnDarkContainer = Color(0xFFEDF1F7)
 // v0.4.9：AMOLED 纯黑（OLED 像素真正熄灭，省电且夜间更暗）
 private val AmoledBackground = Color(0xFF000000)
 private val AmoledSurface = Color(0xFF0A0A0A)
+// v0.4.10：深色模式对比度（输入框描边不要发亮、次级文字别和正文一样亮）
+private val DarkOnSurface = Color(0xFFEAEAEA)
+private val DarkOnSurfaceVariant = Color(0xFFB0B3B8)
+private val DarkOutline = Color(0xFF3A3A3A)
+private val DarkOutlineVariant = Color(0xFF2A2A2A)
 private fun AccentTheme.lightScheme() = lightColorScheme(
     primary = lightPrimary,
     onPrimary = Color.White,
@@ -77,14 +82,18 @@ private fun AccentTheme.amoledScheme() = darkColorScheme(
     onPrimaryContainer = OnDarkContainer,
     secondary = darkPrimary,
     background = AmoledBackground,
+    onBackground = DarkOnSurface,
     surface = AmoledSurface,
+    onSurface = DarkOnSurface,
+    onSurfaceVariant = DarkOnSurfaceVariant,
     surfaceVariant = Color(0xFF141414),
     surfaceContainerLowest = Color.Black,
     surfaceContainerLow = Color(0xFF070707),
     surfaceContainer = Color(0xFF0D0D0D),
     surfaceContainerHigh = Color(0xFF131313),
     surfaceContainerHighest = Color(0xFF1A1A1A),
-    outlineVariant = Color(0xFF2A2A2A),
+    outline = DarkOutline,
+    outlineVariant = DarkOutlineVariant,
 )
 
 private fun AccentTheme.darkScheme() = darkColorScheme(
@@ -94,7 +103,12 @@ private fun AccentTheme.darkScheme() = darkColorScheme(
     onPrimaryContainer = OnDarkContainer,
     secondary = darkPrimary,
     surface = NeutralDarkSurface,
+    onSurface = DarkOnSurface,
+    onSurfaceVariant = DarkOnSurfaceVariant,
     background = NeutralDarkBackground,
+    onBackground = DarkOnSurface,
+    outline = DarkOutline,
+    outlineVariant = DarkOutlineVariant,
 )
 
 @Composable

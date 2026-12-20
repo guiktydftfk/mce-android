@@ -130,5 +130,17 @@ object DiagStats {
         )
     }
 
+    // ---------- 发帖（v0.4.10：本地计数，重启清零；自检报告可见） ----------
+    // 只做本地统计，不上报；记录发帖页进入/发布成功失败/草稿恢复/图片上传失败等事件
+    private val composeEvents = LinkedHashMap<String, Int>()
+
+    @Synchronized
+    fun recordCompose(event: String) {
+        composeEvents[event] = (composeEvents[event] ?: 0) + 1
+    }
+
+    @Synchronized
+    fun composeReport(): List<String> = composeEvents.map { (k, v) -> "$k=$v" }
+
     fun cleanTime(): String = timeFormat.format(Date())
 }

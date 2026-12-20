@@ -73,6 +73,10 @@ object Diagnostics {
         section(sb, "解析")
         DiagStats.parseReport().forEach { sb.appendLine(it) }
 
+        section(sb, "发帖（本次运行本地计数）")
+        val composeStats = DiagStats.composeReport()
+        if (composeStats.isEmpty()) sb.appendLine("（暂无记录）") else composeStats.forEach { sb.appendLine(it) }
+
         section(sb, "设置快照")
         sb.appendLine("明暗模式：" + SettingsStore.darkModeSetting.label)
         sb.appendLine("主题色：" + SettingsStore.accentTheme)

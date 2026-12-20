@@ -35,6 +35,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -59,7 +60,9 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import cn.mce.starlight.core.DiagStats
 import cn.mce.starlight.core.Draft
+import cn.mce.starlight.core.DraftImage
 import cn.mce.starlight.core.DraftStore
 import cn.mce.starlight.core.SessionStore
 import cn.mce.starlight.data.Boards
@@ -77,6 +80,18 @@ import kotlinx.coroutines.launch
  *  extra options (hidden replies / order / notify / signature / disable smiley / no-parse url)
  *  reply credit, draft saving
  */
+/** v0.4.10：发帖页里的一张图片（上传中/完成/失败），草稿恢复时也用它渲染网格 */
+internal data class ComposeImage(
+    val key: Long,
+    val uri: Uri,
+    val aid: String? = null,
+    val localPath: String? = null,
+    val progress: Int = 0,
+    val uploading: Boolean = false,
+    val failed: Boolean = false,
+    val error: String? = null,
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewThreadScreen(
@@ -94,13 +109,22 @@ fun NewThreadScreen(
     val scope = rememberCoroutineScope()
     val pageScroll = rememberScrollState()
     // v0.4.8：兜底解析草稿（initialDraft 由 MceApp 传入；id 再查一次防止时序问题）
-    val draft: Draft? = initialDraft ?: initialDraftId?.let { cn.mce.starlight.core.DraftStore.get(it) }
+    val entryDraft: Draft? = initialDraft ?: initialDraftId?.let { cn.mce.starlight.core.DraftStore.get(it) }
+    // v0.4.10：没有指定草稿时，自动恢复最近一份未完成草稿（强杀后内容也能找回来）
+    val autoDraft = remember {
+        if (entryDraft == null) {
+            DraftStore.drafts.firstOrNull { it.title.isNotBlank() || it.content.isNotBlank() || it.images.isNotEmpty() }
+        } else null
+    }
+    val draft: Draft? = entryDraft ?: autoDraft
+    var restoredDraftNotice by remember { mutableStateOf(autoDraft != null) }
 
     // 发帖默认板块固定为「综合交流」；从板块页进入时用传入的 fid
     var selectedFid by remember { mutableStateOf(draft?.fid ?: initialFid ?: Boards.default.fid) }
     var expandedBoardGroups by remember { mutableStateOf(setOf("全国交流")) }
     var boardExpanded by remember { mutableStateOf(false) }
-    var categoryExpanded by remember { mutableStateOf(false) }
+    // v0.4.10：分类已前置为标题下方的 Chip 组；这里保留草稿里恢复的 categoryId
+    var restoredCategoryId by remember { mutableStateOf(draft?.categoryId ?: "") }
 
     // 页签：帖子 / 投票
     var pollMode by remember { mutableStateOf(draft?.pollMode ?: false) }
@@ -124,22 +148,25 @@ fun NewThreadScreen(
     var publicVoters by remember { mutableStateOf(draft?.publicVoters ?: false) }
 
     // extra options
-    var hiddenReplies by remember { mutableStateOf(false) }
-    var orderType by remember { mutableStateOf(false) }
-    var noticeAuthor by remember { mutableStateOf(true) }
-    var useSign by remember { mutableStateOf(true) }
-    var disableSmiley by remember { mutableStateOf(false) }
-    var parseUrlOff by remember { mutableStateOf(false) }
-    var creditTimes by remember { mutableStateOf("") }
-    var creditValue by remember { mutableStateOf("") }
+    var hiddenReplies by remember { mutableStateOf(draft?.hiddenReplies ?: false) }
+    var orderType by remember { mutableStateOf(draft?.orderType ?: false) }
+    var noticeAuthor by remember { mutableStateOf(draft?.noticeAuthor ?: true) }
+    var useSign by remember { mutableStateOf(draft?.useSign ?: true) }
+    var disableSmiley by remember { mutableStateOf(draft?.disableSmiley ?: false) }
+    var parseUrlOff by remember { mutableStateOf(draft?.parseUrlOff ?: false) }
+    var creditTimes by remember { mutableStateOf(draft?.creditTimes ?: "") }
+    var creditValue by remember { mutableStateOf(draft?.creditValue ?: "") }
     var showOptions by remember { mutableStateOf(false) }
     // 草稿 id：从草稿箱进入时带上，发布成功或重新保存时复用
     var draftId by remember { mutableStateOf(draft?.id) }
     var draftTip by remember { mutableStateOf<String?>(null) }
+    // v0.4.10：草稿保存状态（顶部显示：保存中… / 已保存 HH:mm / 保存失败）
+    var saveState by remember { mutableStateOf("") }
 
-    // uploaded attachments (local uri + remote aid)
-    val uploaded = remember { mutableStateListOf<Pair<Uri, String>>() }
-    var uploading by remember { mutableStateOf(false) }
+    // v0.4.10：图片附件（九宫格：上传中/完成/失败重试），替代原来的小缩略图行
+    val images = remember { mutableStateListOf<ComposeImage>() }
+    var nextImageKey by remember { mutableStateOf(0L) }
+    var pendingDeleteImage by remember { mutableStateOf<ComposeImage?>(null) }
     // v0.3.10：颜色选择器 / 退出提醒
     var showColorPicker by remember { mutableStateOf(false) }
     var showExitConfirm by remember { mutableStateOf(false) }
@@ -161,24 +188,57 @@ fun NewThreadScreen(
     val fid = selectedFid
     val pollChoices = pollOptions.split('\n').map { it.trim() }.filter { it.isNotBlank() }.distinct()
 
+    // v0.4.10：本地埋点——发帖页进入次数（自检报告可见，不上报）
+    LaunchedEffect(Unit) { DiagStats.recordCompose("enter") }
 
-    // 从草稿箱恢复内容（只在首次组合时执行；之后用户可自由编辑）
+
+    // 从草稿（或自动恢复的草稿）恢复内容（只在首次组合时执行；之后用户可自由编辑）
     LaunchedEffect(draft?.id) {
         val d = draft ?: return@LaunchedEffect
         selectedFid = d.fid
         subject = d.title
-        contentField = TextFieldValue(d.content)
+        val cur = d.cursor.coerceIn(0, d.content.length)
+        contentField = TextFieldValue(d.content, selection = TextRange(cur))
+        lastCursor = cur
         pollMode = d.pollMode
         pollOptions = d.pollOptions
         maxChoices = d.maxChoices
         expireDays = d.expireDays
         resultVisible = d.resultVisible
         publicVoters = d.publicVoters
+        // v0.4.10：分类 / 高级选项 / 图片 / 光标一并恢复
+        hiddenReplies = d.hiddenReplies
+        orderType = d.orderType
+        noticeAuthor = d.noticeAuthor
+        useSign = d.useSign
+        disableSmiley = d.disableSmiley
+        parseUrlOff = d.parseUrlOff
+        creditTimes = d.creditTimes
+        creditValue = d.creditValue
+        restoredCategoryId = d.categoryId
+        images.clear()
+        d.images.forEach { di ->
+            val f = if (di.path.isNotBlank()) java.io.File(di.path) else null
+            val exists = f != null && f.exists()
+            images.add(
+                ComposeImage(
+                    key = nextImageKey++,
+                    uri = if (exists) Uri.fromFile(f!!) else Uri.EMPTY,
+                    aid = di.aid,
+                    localPath = if (exists) di.path else null,
+                ),
+            )
+        }
+        if (autoDraft != null) {
+            DiagStats.recordCompose("draft_restore")
+            draftTip = "已恢复上次未完成的草稿"
+        }
     }
 
     LaunchedEffect(selectedFid, SessionStore.isLoggedIn, reloadTick, pollMode) {
         loadingForm = true
         formError = null
+        val keepCategoryId = selectedCategory?.id ?: restoredCategoryId
         categories = emptyList()
         selectedCategory = null
         val form = PostActions.loadComposeForm(fid, poll = pollMode)
@@ -187,7 +247,55 @@ fun NewThreadScreen(
             formError = if (pollMode) "无法加载投票表单（可能未登录 / 该板块不允许投票）" else "无法加载发帖表单（可能未登录）"
         } else {
             categories = form.categories
+            selectedCategory = categories.firstOrNull { it.id == keepCategoryId }
+            restoredCategoryId = selectedCategory?.id ?: ""
             form.formhash?.let { cn.mce.starlight.data.FormhashStore.seed(it) }
+        }
+    }
+
+    fun updateImage(key: Long, transform: (ComposeImage) -> ComposeImage) {
+        val i = images.indexOfFirst { it.key == key }
+        if (i >= 0) images[i] = transform(images[i])
+    }
+
+    /** 压缩并上传一张图片；成功后在光标处插入 [attach]aid[/attach]。返回是否成功 */
+    suspend fun uploadOne(item: ComposeImage): Boolean {
+        updateImage(item.key) { it.copy(uploading = true, failed = false, error = null, progress = 0) }
+        // v0.4.8：先压缩再上传（最长边 1600 / JPEG 85），弱网更快
+        val bytes = runCatching { cn.mce.starlight.core.ImageCompressor.compress(context, item.uri) }.getOrNull()
+        if (bytes == null || bytes.isEmpty()) {
+            updateImage(item.key) { it.copy(uploading = false, failed = true, error = "图片读取/压缩失败") }
+            DiagStats.recordCompose("img_upload_fail:compress")
+            return false
+        }
+        // 本地留一份压缩后的图片：草稿恢复/预览用（来源 Uri 的临时授权重启后失效）
+        val localFile = java.io.File(java.io.File(context.filesDir, "draft_images").apply { mkdirs() }, "img_${item.key}.jpg")
+        val savedLocal = runCatching { localFile.outputStream().use { it.write(bytes) }; true }.getOrDefault(false)
+        val name = "image_${System.currentTimeMillis()}.jpg"
+        val aid = PostActions.uploadImage(fid, null, bytes, name) { p ->
+            scope.launch { updateImage(item.key) { it.copy(progress = p) } }
+        }
+        return if (aid != null) {
+            updateImage(item.key) {
+                it.copy(
+                    uploading = false,
+                    aid = aid,
+                    progress = 100,
+                    localPath = if (savedLocal) localFile.absolutePath else null,
+                    uri = if (savedLocal) Uri.fromFile(localFile) else it.uri,
+                )
+            }
+            // v0.3.10：类「小黑盒」图文 —— 选完图就在光标处插入，图片跟着文字段落走，
+            // 不再像旧版那样先攒着、等发布时统一堆到正文末尾
+            if (images.any { it.key == item.key }) {
+                contentField = contentField.insertAtCursor("\n[attach]$aid[/attach]\n")
+            }
+            true
+        } else {
+            val err = PostActions.lastUploadError?.take(120) ?: "上传失败"
+            updateImage(item.key) { it.copy(uploading = false, failed = true, error = err) }
+            DiagStats.recordCompose("img_upload_fail")
+            false
         }
     }
 
@@ -195,46 +303,32 @@ fun NewThreadScreen(
         ActivityResultContracts.GetMultipleContents(),
     ) { uris ->
         if (uris.isNullOrEmpty()) return@rememberLauncherForActivityResult
+        val newItems = uris.map { ComposeImage(key = nextImageKey++, uri = it, uploading = true) }
+        newItems.forEach { images.add(it) }
         scope.launch {
-            uploading = true
             var inserted = 0
-            uris.forEach { uri ->
-                runCatching {
-                    // v0.4.8：先压缩再上传（最长边 1600 / JPEG 85），弱网更快
-                    val bytes = cn.mce.starlight.core.ImageCompressor.compress(context, uri)
-                        ?: return@runCatching
-                        ?: return@runCatching
-                    val name = "image_${System.currentTimeMillis()}.jpg"
-                    val aid = PostActions.uploadImage(fid, null, bytes, name)
-                    if (aid != null) {
-                        uploaded.add(uri to aid)
-                        // v0.3.10：类「小黑盒」图文 —— 选完图就在光标处插入，图片跟着文字段落走，
-                        // 不再像旧版那样先攒着、等发布时统一堆到正文末尾
-                        contentField = contentField.insertAtCursor("\n[attach]$aid[/attach]\n")
-                        inserted++
-                    }
-                }
+            for (item in newItems) {
+                if (uploadOne(item)) inserted++
             }
-            uploading = false
             draftTip = if (inserted > 0) {
                 "已插入 $inserted 张图片（光标处）"
             } else {
-                "图片上传失败：" + (PostActions.lastUploadError?.take(80)?.replace("\n", " ") ?: "未知原因")
+                "图片上传失败，可点图片上的「重试」"
             }
         }
     }
 
-
-    /** 删除一张已插入的图片（同时把正文里的 [attach] 标记去掉） */
-    fun removeUploaded(item: Pair<Uri, String>) {
-        uploaded.remove(item)
-        val marker = "[attach]${item.second}[/attach]"
+    /** 删除一张图片，同时把正文里的 [attach] 标记去掉 */
+    fun removeImageItem(item: ComposeImage) {
+        images.removeAll { it.key == item.key }
+        val aid = item.aid ?: return
+        val marker = "[attach]$aid[/attach]"
         contentField = TextFieldValue(
             text = contentField.text.replace(marker, "").replace(Regex("""\n{3,}"""), "\n\n"),
         )
     }
 
-    val hasDraftContent = subject.isNotBlank() || contentField.text.isNotBlank() || uploaded.isNotEmpty()
+    val hasDraftContent = subject.isNotBlank() || contentField.text.isNotBlank() || images.isNotEmpty()
 
     // v0.3.10：直接退出编辑页时先提醒存草稿（有内容才拦）
     androidx.activity.compose.BackHandler(enabled = hasDraftContent && !sending) {
@@ -364,48 +458,74 @@ fun NewThreadScreen(
 
     /** 存草稿：只存本地（Discuz 手机模板没有草稿箱），不会发布 */
     /** v0.4.8：silent=true 时不显示提示（自动保存用） */
-    fun saveDraftInternal(silent: Boolean = false) {
-        if (subject.isBlank() && contentField.text.isBlank()) {
+    fun saveDraftInternal(silent: Boolean = false): Boolean {
+        if (subject.isBlank() && contentField.text.isBlank() && images.isEmpty()) {
             error = "标题和内容不能都为空"
-            return
+            return false
         }
         val id = draftId ?: System.currentTimeMillis()
-        DraftStore.save(
-            Draft(
-                id = id,
-                fid = fid,
-                fidName = Boards.byFid(fid)?.name.orEmpty(),
-                title = subject.trim(),
-                content = contentField.text,
-                pollMode = pollMode,
-                pollOptions = pollOptions,
-                maxChoices = maxChoices,
-                expireDays = expireDays,
-                resultVisible = resultVisible,
-                publicVoters = publicVoters,
-                savedAt = System.currentTimeMillis(),
-            ),
-        )
-        draftId = id
-        error = null
-        if (!silent) draftTip = "已保存到草稿箱（抽屉 → 草稿箱 可找到）"
-        if (!silent) onDraftSaved()
+        // v0.4.10：草稿补全分类 / 图片 / 高级选项 / 光标，强杀后可完整恢复
+        val ok = runCatching {
+            DraftStore.save(
+                Draft(
+                    id = id,
+                    fid = fid,
+                    fidName = Boards.byFid(fid)?.name.orEmpty(),
+                    title = subject.trim(),
+                    content = contentField.text,
+                    pollMode = pollMode,
+                    pollOptions = pollOptions,
+                    maxChoices = maxChoices,
+                    expireDays = expireDays,
+                    resultVisible = resultVisible,
+                    publicVoters = publicVoters,
+                    savedAt = System.currentTimeMillis(),
+                    categoryId = selectedCategory?.id ?: restoredCategoryId,
+                    categoryName = selectedCategory?.name.orEmpty(),
+                    images = images.filter { it.aid != null }.map { DraftImage(it.aid!!, it.localPath.orEmpty()) },
+                    hiddenReplies = hiddenReplies,
+                    orderType = orderType,
+                    noticeAuthor = noticeAuthor,
+                    useSign = useSign,
+                    disableSmiley = disableSmiley,
+                    parseUrlOff = parseUrlOff,
+                    creditTimes = creditTimes,
+                    creditValue = creditValue,
+                    cursor = contentField.selection.start.coerceIn(0, contentField.text.length),
+                ),
+            )
+        }.getOrDefault(false)
+        if (ok) {
+            draftId = id
+            error = null
+            saveState = "已保存 " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.CHINA).format(java.util.Date())
+            if (!silent) draftTip = "已保存到草稿箱（抽屉 → 草稿箱 可找到）"
+            if (!silent) onDraftSaved()
+        } else {
+            saveState = "保存失败，点「草稿」重试"
+            DiagStats.recordCompose("draft_save_fail")
+        }
+        return ok
     }
-
 
     fun saveDraft() = saveDraftInternal(silent = false)
 
-    // v0.4.8：自动保存草稿（有改动时每 15 秒静默保存一次，防误退出丢内容）
+    // v0.4.10：自动保存草稿 —— 停下 1.5 秒就静默写一次（原来 15 秒），并在顶部显示保存状态
     var lastAutoSaved by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) {
-        while (true) {
-            kotlinx.coroutines.delay(15_000)
-            if (sending) continue
-            val snapshot = subject.trim() + "|" + contentField.text + "|" + pollOptions
-            if ((subject.isBlank() && contentField.text.isBlank()) || snapshot == lastAutoSaved) continue
-            runCatching { saveDraftInternal(silent = true) }
-            lastAutoSaved = snapshot
-        }
+    val autoSaveSnapshot = listOf(
+        subject.trim(), contentField.text, pollMode.toString(), pollOptions, maxChoices, expireDays,
+        resultVisible.toString(), publicVoters.toString(), selectedCategory?.id.orEmpty(),
+        images.joinToString(",") { (it.aid ?: "-") + ":" + (it.localPath ?: "") + ":" + it.uploading + ":" + it.failed },
+        hiddenReplies.toString(), orderType.toString(), noticeAuthor.toString(), useSign.toString(),
+        disableSmiley.toString(), parseUrlOff.toString(), creditTimes, creditValue,
+    ).joinToString("|")
+    LaunchedEffect(autoSaveSnapshot, sending) {
+        if (sending) return@LaunchedEffect
+        if (subject.isBlank() && contentField.text.isBlank() && images.isEmpty()) return@LaunchedEffect
+        if (autoSaveSnapshot == lastAutoSaved) return@LaunchedEffect
+        kotlinx.coroutines.delay(1500)
+        saveState = "保存中…"
+        if (saveDraftInternal(silent = true)) lastAutoSaved = autoSaveSnapshot
     }
     suspend fun submit(draft: Boolean) {
         sending = true
@@ -427,7 +547,7 @@ fun NewThreadScreen(
             subject = subject.trim(),
             message = contentField.text.trim(),
             typeid = selectedCategory?.id,
-            aids = uploaded.map { it.second },
+            aids = images.mapNotNull { it.aid },
             options = PostActions.Options(
                 hiddenReplies = hiddenReplies,
                 orderType = orderType,
@@ -449,7 +569,7 @@ fun NewThreadScreen(
                 subject = subject.trim(),
                 message = contentField.text.trim(),
                 typeid = selectedCategory?.id,
-                aids = uploaded.map { it.second },
+                aids = images.mapNotNull { it.aid },
                 options = PostActions.Options(
                     hiddenReplies = hiddenReplies,
                     orderType = orderType,
@@ -466,15 +586,21 @@ fun NewThreadScreen(
         }
         sending = false
         if (r.ok) {
+            DiagStats.recordCompose("post_ok")
             draftId?.let { DraftStore.delete(it) }
             onPosted()
-        } else error = r.message ?: "发布失败"
+        } else {
+            DiagStats.recordCompose("post_fail:" + (r.message?.take(24) ?: "unknown"))
+            error = r.message ?: "发布失败"
+        }
     }
 
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val canSubmit = !sending && subject.isNotBlank() && contentField.text.isNotBlank() &&
         (categories.isEmpty() || selectedCategory != null) &&
-        (!pollMode || pollChoices.size >= 2)
+        (!pollMode || pollChoices.size >= 2) &&
+        // v0.4.10：图片还在上传时不允许发布，避免漏掉附件
+        images.none { it.uploading }
 
     Box(Modifier.fillMaxSize()) {
     Column(
@@ -499,14 +625,56 @@ fun NewThreadScreen(
         }
         HorizontalDivider()
 
-
-        // v0.4.8：必选分类但还没选时提示入口
-        if (!showPublishSettings && categories.isNotEmpty() && selectedCategory == null) {
-            Text(
-                "该板块需要选择主题分类：点右上「发布设置」选择",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.error,
-            )
+        // v0.4.10：自动恢复了草稿的提示（可一键新建空白，同时删除这份草稿）
+        if (restoredDraftNotice) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "已恢复上次未完成的草稿",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = {
+                    draftId?.let { DraftStore.delete(it) }
+                    draftId = null
+                    subject = ""
+                    contentField = TextFieldValue("")
+                    pollMode = false
+                    pollOptions = ""
+                    maxChoices = ""
+                    expireDays = ""
+                    resultVisible = false
+                    publicVoters = false
+                    images.clear()
+                    selectedCategory = null
+                    restoredCategoryId = ""
+                    hiddenReplies = false
+                    orderType = false
+                    noticeAuthor = true
+                    useSign = true
+                    disableSmiley = false
+                    parseUrlOff = false
+                    creditTimes = ""
+                    creditValue = ""
+                    lastAutoSaved = ""
+                    restoredDraftNotice = false
+                    saveState = ""
+                    draftTip = "已清空草稿"
+                }) { Text("新建空白") }
+            }
+        }
+        // v0.4.10：草稿保存状态（保存中 / 已保存 HH:mm / 保存失败）
+        if (saveState.isNotBlank()) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Text(
+                    saveState,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
 
         // v0.4.8：板块 / 主题分类收进「发布设置」
@@ -554,37 +722,7 @@ fun NewThreadScreen(
             }
         }
 
-        // topic category
-        if (categories.isNotEmpty()) {
-            ExposedDropdownMenuBox(
-                expanded = categoryExpanded,
-                onExpandedChange = { categoryExpanded = !categoryExpanded },
-            ) {
-                OutlinedTextField(
-                    value = selectedCategory?.name ?: "选择主题分类（必选）",
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("主题分类") },
-                    trailingIcon = {
-                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryExpanded)
-                    },
-                    modifier = Modifier
-                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                        .fillMaxWidth(),
-                )
-                ExposedDropdownMenu(
-                    expanded = categoryExpanded,
-                    onDismissRequest = { categoryExpanded = false },
-                ) {
-                    categories.forEach { category ->
-                        DropdownMenuItem(
-                            text = { Text(category.name) },
-                            onClick = { selectedCategory = category; categoryExpanded = false },
-                        )
-                    }
-                }
-            }
-        } else if (loadingForm) {
+        if (loadingForm) {
             Text("正在加载表单…", style = MaterialTheme.typography.bodySmall)
         }
 
@@ -596,8 +734,50 @@ fun NewThreadScreen(
             label = { Text("填写标题") },
             supportingText = { Text("${subject.length}/80", style = MaterialTheme.typography.labelSmall) },
             singleLine = true,
+            colors = OutlinedTextFieldDefaults.colors(
+                unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+            ),
             modifier = Modifier.fillMaxWidth(),
         )
+
+        // v0.4.10：主题分类前置到标题下方（横向滚动 Chip 组），不再藏在「发布设置」里
+        if (categories.isNotEmpty()) {
+            Text(
+                if (selectedCategory == null) "主题分类（必选）" else "主题分类",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (selectedCategory == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 10.dp),
+            )
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                categories.forEach { category ->
+                    val selected = selectedCategory?.id == category.id
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.clickable {
+                            selectedCategory = category
+                            restoredCategoryId = category.id
+                        },
+                    ) {
+                        Text(
+                            category.name,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+            }
+        } else if (loadingForm) {
+            Text("正在加载表单…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+        }
 
         OutlinedTextField(
             value = contentField,
@@ -612,7 +792,11 @@ fun NewThreadScreen(
                 }
             },
             label = { Text("正文") },
-            placeholder = { Text("添加正文…（可插入图片、视频、引用等）") },
+            placeholder = { Text("说点什么吧…支持插入图片、视频、引用") },
+            colors = OutlinedTextFieldDefaults.colors(
+                unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+            ),
             modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp),
             minLines = if (pollMode) 4 else 8,
     // v0.4.0：编辑框内直接预览 BBCode 样式（加粗/斜体/下划线/颜色/链接），不用去预览页确认
@@ -680,33 +864,93 @@ fun NewThreadScreen(
             HorizontalDivider()
         }
 
-        if (uploaded.isNotEmpty()) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                uploaded.forEach { item ->
-                    Box {
-                        AsyncImage(
-                            model = item.first,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(56.dp)
-                                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp)),
-                        )
-                        Text(
-                            "×",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .clickable { removeUploaded(item) }
-                                .padding(horizontal = 4.dp),
-                        )
+        // v0.4.10：图片九宫格（单张进度 / 失败重试 / 删除确认）
+        if (images.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                images.chunked(3).forEach { rowItems ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        rowItems.forEach { item ->
+                            Box(
+                                Modifier
+                                    .size(88.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                            ) {
+                                if (item.uri != Uri.EMPTY) {
+                                    AsyncImage(
+                                        model = item.uri,
+                                        contentDescription = "已选图片",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else {
+                                    Text(
+                                        "已上传",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.align(Alignment.Center),
+                                    )
+                                }
+                                if (item.uploading) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxSize()
+                                            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.5f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            if (item.progress in 1..99) "${item.progress}%" else "上传中…",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = androidx.compose.ui.graphics.Color.White,
+                                        )
+                                    }
+                                }
+                                if (item.failed) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxSize()
+                                            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.62f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text(
+                                                "上传失败",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = androidx.compose.ui.graphics.Color.White,
+                                            )
+                                            TextButton(onClick = { scope.launch { uploadOne(item) } }) { Text("重试") }
+                                        }
+                                    }
+                                }
+                                Text(
+                                    "×",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .background(
+                                            MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+                                            RoundedCornerShape(8.dp),
+                                        )
+                                        .clickable { pendingDeleteImage = item }
+                                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
+                        if (rowItems.size < 3) {
+                            repeat(3 - rowItems.size) { Spacer(Modifier.size(88.dp)) }
+                        }
                     }
+                }
+                images.lastOrNull { it.failed }?.error?.let { err ->
+                    Text(
+                        "图片上传失败：$err",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
             }
         }
@@ -921,6 +1165,27 @@ fun NewThreadScreen(
         )
     }
 
+    // v0.4.10：删除图片二次确认
+    pendingDeleteImage?.let { item ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteImage = null },
+            title = { Text("删除图片") },
+            text = {
+                Text(
+                    if (item.aid != null) "删除后会把正文里对应的图片标记一起去掉。"
+                    else "移除这张上传失败的图片。",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    removeImageItem(item)
+                    pendingDeleteImage = null
+                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { pendingDeleteImage = null }) { Text("取消") } },
+        )
+    }
+
     if (showExitConfirm) {
         AlertDialog(
             onDismissRequest = { showExitConfirm = false },
@@ -937,6 +1202,8 @@ fun NewThreadScreen(
                 Row {
                     TextButton(onClick = {
                         showExitConfirm = false
+                        // v0.4.10：自动保存的草稿也一并删除，避免下次进页又“恢复”出来
+                        draftId?.let { DraftStore.delete(it) }
                         onExit()
                     }) { Text("直接退出", color = MaterialTheme.colorScheme.error) }
                     TextButton(onClick = { showExitConfirm = false }) { Text("取消") }
@@ -956,7 +1223,7 @@ fun NewThreadScreen(
             DraftPreviewScreen(
                 title = subject.trim(),
                 content = contentField.text,
-                images = uploaded.toList(),
+                images = images.mapNotNull { item -> item.aid?.let { aid -> item.uri to aid } },
                 pollOptions = if (pollMode) pollChoices else emptyList(),
                 onBack = { showPreview = false },
             )

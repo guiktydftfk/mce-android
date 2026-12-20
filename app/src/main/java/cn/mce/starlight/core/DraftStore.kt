@@ -8,6 +8,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** 本地草稿（v0.3.3）：Discuz 手机模板没有草稿箱，存草稿只能由客户端自己保存 */
+/** 草稿里的一张已上传图片：aid + 本地备份路径（重启后靠它恢复缩略图） */
+data class DraftImage(val aid: String, val path: String = "")
+
 data class Draft(
     val id: Long,
     val fid: Int,
@@ -21,6 +24,19 @@ data class Draft(
     val resultVisible: Boolean,
     val publicVoters: Boolean,
     val savedAt: Long,
+    // v0.4.10：草稿补全分类 / 图片 / 高级选项 / 光标，强杀后可以完整恢复
+    val categoryId: String = "",
+    val categoryName: String = "",
+    val images: List<DraftImage> = emptyList(),
+    val hiddenReplies: Boolean = false,
+    val orderType: Boolean = false,
+    val noticeAuthor: Boolean = true,
+    val useSign: Boolean = true,
+    val disableSmiley: Boolean = false,
+    val parseUrlOff: Boolean = false,
+    val creditTimes: String = "",
+    val creditValue: String = "",
+    val cursor: Int = 0,
 )
 
 /**
@@ -53,13 +69,13 @@ object DraftStore {
 
     fun get(id: Long): Draft? = drafts.firstOrNull { it.id == id }
 
-    /** 新增或覆盖（同 id）一份草稿 */
-    fun save(draft: Draft) {
+    /** 新增或覆盖（同 id）一份草稿；返回是否写入成功 */
+    fun save(draft: Draft): Boolean {
         val next = (drafts.filterNot { it.id == draft.id } + draft)
             .sortedByDescending { it.savedAt }
             .take(MAX_DRAFTS)
         drafts = next
-        persist(next)
+        return persist(next)
     }
 
     fun delete(id: Long) {
@@ -94,15 +110,37 @@ object DraftStore {
                     resultVisible = o.optBoolean("resultVisible"),
                     publicVoters = o.optBoolean("publicVoters"),
                     savedAt = o.optLong("savedAt"),
+                    categoryId = o.optString("categoryId"),
+                    categoryName = o.optString("categoryName"),
+                    images = o.optJSONArray("images")?.let { arr ->
+                        (0 until arr.length()).mapNotNull { ix ->
+                            val io = arr.optJSONObject(ix) ?: return@mapNotNull null
+                            val aid = io.optString("aid")
+                            if (aid.isBlank()) null else DraftImage(aid, io.optString("path"))
+                        }
+                    }.orEmpty(),
+                    hiddenReplies = o.optBoolean("hiddenReplies", false),
+                    orderType = o.optBoolean("orderType", false),
+                    noticeAuthor = o.optBoolean("noticeAuthor", true),
+                    useSign = o.optBoolean("useSign", true),
+                    disableSmiley = o.optBoolean("disableSmiley", false),
+                    parseUrlOff = o.optBoolean("parseUrlOff", false),
+                    creditTimes = o.optString("creditTimes"),
+                    creditValue = o.optString("creditValue"),
+                    cursor = o.optInt("cursor", 0),
                 )
             }
         }.getOrDefault(emptyList())
     }
 
-    private fun persist(list: List<Draft>) {
-        runCatching {
+    private fun persist(list: List<Draft>): Boolean {
+        return runCatching {
             val arr = JSONArray()
             list.forEach { d ->
+                val imgArr = JSONArray()
+                d.images.forEach { img ->
+                    imgArr.put(JSONObject().put("aid", img.aid).put("path", img.path))
+                }
                 arr.put(
                     JSONObject()
                         .put("id", d.id)
@@ -116,10 +154,22 @@ object DraftStore {
                         .put("expireDays", d.expireDays)
                         .put("resultVisible", d.resultVisible)
                         .put("publicVoters", d.publicVoters)
-                        .put("savedAt", d.savedAt),
+                        .put("savedAt", d.savedAt)
+                        .put("categoryId", d.categoryId)
+                        .put("categoryName", d.categoryName)
+                        .put("images", imgArr)
+                        .put("hiddenReplies", d.hiddenReplies)
+                        .put("orderType", d.orderType)
+                        .put("noticeAuthor", d.noticeAuthor)
+                        .put("useSign", d.useSign)
+                        .put("disableSmiley", d.disableSmiley)
+                        .put("parseUrlOff", d.parseUrlOff)
+                        .put("creditTimes", d.creditTimes)
+                        .put("creditValue", d.creditValue)
+                        .put("cursor", d.cursor),
                 )
             }
-            prefs()?.edit()?.putString(KEY, CryptoBox.encrypt(arr.toString()))?.apply()
-        }
+            prefs()?.edit()?.putString(KEY, CryptoBox.encrypt(arr.toString()))?.commit() ?: false
+        }.getOrDefault(false)
     }
 }

@@ -214,13 +214,44 @@ object PostActions {
                         ?: aidQueryRegex.find(resp)?.groupValues?.get(1)
                 }
                 if (aid == null) {
-                    lastUploadError = "HTTP $code " + resp.take(180)
+                    lastUploadError = friendlyUploadError(resp) ?: ("HTTP $code " + resp.take(180))
                     // 令牌可能过期：清缓存，下次重取
                     uploadAuthCache.remove(tid ?: -fid)
                 }
                 aid
             }.getOrNull()
         }
+
+    /**
+     * v0.4.10：把 Discuz 上传失败回包（DISCUZUPLOAD|1|错误码|...|扩展名|错误类型|限制字节）
+     * 翻译成用户看得懂的话。发帖表单 HTML 里不带大小/类型限制字段（已抓包核对），
+     * 只能从失败回包里的限制值反推，不再只显示一坨原始响应。
+     */
+    private fun friendlyUploadError(resp: String): String? {
+        val s = resp.trim()
+        if (!s.startsWith("DISCUZUPLOAD")) return null
+        val parts = s.split(discuzUploadSplit)
+        if (parts.getOrNull(1) != "1") return null
+        val code = parts.getOrNull(2)?.toIntOrNull() ?: 0
+        if (code == 0) return null
+        val errType = parts.getOrNull(7).orEmpty()
+        val limit = when {
+            errType == "perday" -> parts.getOrNull(8)?.toLongOrNull()
+            errType.toLongOrNull() != null -> errType.toLongOrNull()
+            else -> null
+        }
+        val limitText = limit?.takeIf { it > 0 }?.let {
+            if (it >= 1024 * 1024) String.format(java.util.Locale.US, "%.1f MB", it / 1024.0 / 1024.0)
+            else "${(it + 1023) / 1024} KB"
+        }
+        return when {
+            errType == "ban" -> "该图片类型不允许上传"
+            errType == "perday" ->
+                if (limitText != null) "今日上传额度已用完（单张不能超过 $limitText）" else "今日上传额度已用完"
+            limitText != null -> "图片过大，单张不能超过 $limitText"
+            else -> "图片上传失败（错误码 $code）"
+        }
+    }
 
     /**
      * 参与投票（v0.3.3）。
