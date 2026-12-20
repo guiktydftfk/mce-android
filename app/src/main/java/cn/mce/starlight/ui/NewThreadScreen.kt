@@ -1,8 +1,14 @@
 package cn.mce.starlight.ui
 
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -13,18 +19,30 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
@@ -32,17 +50,18 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -54,10 +73,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import cn.mce.starlight.core.DiagStats
@@ -66,6 +94,7 @@ import cn.mce.starlight.core.DraftImage
 import cn.mce.starlight.core.DraftStore
 import cn.mce.starlight.core.SessionStore
 import cn.mce.starlight.data.Boards
+import cn.mce.starlight.data.PersonalClient
 import cn.mce.starlight.data.PostActions
 import cn.mce.starlight.data.SmileyClient
 import coil.compose.AsyncImage
@@ -92,7 +121,17 @@ internal data class ComposeImage(
     val error: String? = null,
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** 发布校验提示：用户补上对应内容后自动从底部消失 */
+private val ComposeValidationTips = setOf(
+    "请先填写标题",
+    "请选择主题分类（必选）",
+    "请填写正文",
+    "投票至少需要 2 个选项",
+    "图片还在上传中，请稍候",
+    "有图片上传失败，请重试或删除后再发布",
+)
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun NewThreadScreen(
     onMenu: () -> Unit,
@@ -185,8 +224,54 @@ fun NewThreadScreen(
     var showVideoDialog by remember { mutableStateOf(false) }
     var videoUrl by remember { mutableStateOf("") }
 
+    // v0.4.10：焦点/滚动定位（发布校验失败时定位到对应输入项）
+    val titleFocus = remember { FocusRequester() }
+    val bodyFocus = remember { FocusRequester() }
+    val pollFocus = remember { FocusRequester() }
+    val categoryBiv = remember { BringIntoViewRequester() }
+    val bodyBiv = remember { BringIntoViewRequester() }
+    val pollBiv = remember { BringIntoViewRequester() }
+    // v0.4.10：@ 提及面板 / 图片大图预览 / 离线状态
+    var showMentionPanel by remember { mutableStateOf(false) }
+    var mentionContacts by remember { mutableStateOf(emptyList<PersonalClient.PmItem>()) }
+    var mentionLoading by remember { mutableStateOf(false) }
+    var showImageViewer by remember { mutableStateOf(false) }
+    var viewerStartIndex by remember { mutableIntStateOf(0) }
+    var isOnline by remember { mutableStateOf(true) }
+    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    val maxBodyHeight = (LocalConfiguration.current.screenHeightDp * 0.5f).dp
+
+    // v0.4.10（B4）：键盘弹出时自动收起「更多工具」，把高度让给编辑区
+    val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)
+    LaunchedEffect(imeBottomPx > 0) {
+        if (imeBottomPx > 0) showMoreTools = false
+    }
+
+    // v0.4.10：离线时允许继续编辑（草稿照常本地保存）；恢复联网后自动重试失败图片
+    DisposableEffect(Unit) {
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { mainHandler.post { isOnline = true } }
+            override fun onLost(network: Network) { mainHandler.post { isOnline = false } }
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                mainHandler.post { isOnline = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) }
+            }
+        }
+        isOnline = runCatching {
+            val n = cm?.activeNetwork
+            n != null && cm.getNetworkCapabilities(n)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        }.getOrDefault(true)
+        runCatching { cm?.registerDefaultNetworkCallback(cb) }
+        onDispose { runCatching { cm?.unregisterNetworkCallback(cb) } }
+    }
+
     val fid = selectedFid
     val pollChoices = pollOptions.split('\n').map { it.trim() }.filter { it.isNotBlank() }.distinct()
+
+    // v0.4.10：用户补上缺失项后自动清掉校验提示（避免旧提示一直挂在底部）
+    LaunchedEffect(subject, contentField.text, selectedCategory?.id, pollChoices.size, images.size) {
+        draftTip?.let { if (it in ComposeValidationTips) draftTip = null }
+    }
 
     // v0.4.10：本地埋点——发帖页进入次数（自检报告可见，不上报）
     LaunchedEffect(Unit) { DiagStats.recordCompose("enter") }
@@ -326,6 +411,13 @@ fun NewThreadScreen(
         contentField = TextFieldValue(
             text = contentField.text.replace(marker, "").replace(Regex("""\n{3,}"""), "\n\n"),
         )
+    }
+
+    // v0.4.10：恢复联网后自动重试上传失败的图片
+    LaunchedEffect(isOnline) {
+        if (isOnline) {
+            images.filter { it.failed }.toList().forEach { uploadOne(it) }
+        }
     }
 
     val hasDraftContent = subject.isNotBlank() || contentField.text.isNotBlank() || images.isNotEmpty()
@@ -592,40 +684,77 @@ fun NewThreadScreen(
         } else {
             DiagStats.recordCompose("post_fail:" + (r.message?.take(24) ?: "unknown"))
             error = r.message ?: "发布失败"
+            // v0.4.10：失败原因同时显示在底部操作条上方，避免用户在页面顶部看不到
+            draftTip = r.message ?: "发布失败"
         }
     }
 
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val canSubmit = !sending && subject.isNotBlank() && contentField.text.isNotBlank() &&
-        (categories.isEmpty() || selectedCategory != null) &&
-        (!pollMode || pollChoices.size >= 2) &&
-        // v0.4.10：图片还在上传时不允许发布，避免漏掉附件
-        images.none { it.uploading }
+
+    // v0.4.10（A2）：发布按钮常驻可点，点击后按顺序校验，定位到第一个缺失项并说明
+    fun validateAndSubmit() {
+        if (sending) return
+        val titleMissing = subject.isBlank()
+        val categoryMissing = categories.isNotEmpty() && selectedCategory == null
+        val bodyMissing = contentField.text.isBlank()
+        val pollMissing = pollMode && pollChoices.size < 2
+        val uploadingImages = images.any { it.uploading }
+        val failedImages = images.any { it.failed }
+        val field = when {
+            titleMissing -> "title"
+            categoryMissing -> "category"
+            bodyMissing -> "body"
+            pollMissing -> "poll"
+            uploadingImages -> "uploading"
+            failedImages -> "images"
+            else -> ""
+        }
+        if (field.isNotEmpty()) {
+            DiagStats.recordCompose("validate_fail:$field")
+            draftTip = when (field) {
+                "title" -> "请先填写标题"
+                "category" -> "请选择主题分类（必选）"
+                "body" -> "请填写正文"
+                "poll" -> "投票至少需要 2 个选项"
+                "uploading" -> "图片还在上传中，请稍候"
+                else -> "有图片上传失败，请重试或删除后再发布"
+            }
+            scope.launch {
+                runCatching {
+                    when (field) {
+                        "title", "category" -> pageScroll.animateScrollTo(0)
+                        "body" -> {
+                            bodyBiv.bringIntoView()
+                            bodyFocus.requestFocus()
+                        }
+                        "poll" -> {
+                            pollBiv.bringIntoView()
+                            pollFocus.requestFocus()
+                        }
+                        else -> {}
+                    }
+                }
+            }
+            return
+        }
+        scope.launch { submit(false) }
+    }
 
     Box(Modifier.fillMaxSize()) {
     Column(
         Modifier
             .fillMaxSize()
+            .imePadding()
             .verticalScroll(pageScroll)
             .padding(top = clampTopInset(topInset) + 64.dp, start = 14.dp, end = 14.dp, bottom = 210.dp),
     ) {
-        // v0.4.8：新版发帖头部（页签 / 草稿 / 发布设置）
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            ModeTab("\u53d1\u8868\u5e16\u5b50", !pollMode) { pollMode = false }
-            ModeTab("\u53d1\u8d77\u6295\u7968", pollMode) { pollMode = true }
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = { saveDraft() }) { Text("草稿") }
-            TextButton(onClick = { showPublishSettings = !showPublishSettings }) {
-                Text(if (showPublishSettings) "收起设置" else "发布设置")
-            }
-        }
-        HorizontalDivider()
+        // v0.4.10（A5/A6）：页签和「草稿/发布设置」都从正文区挪走——草稿/设置进顶栏图标，投票降级为正文里的组件
 
         // v0.4.10：自动恢复了草稿的提示（可一键新建空白，同时删除这份草稿）
+        if (!isOnline) {
+            BannerHint("当前离线，内容会保存在本地；联网后可继续上传图片和发布。")
+            Spacer(Modifier.height(8.dp))
+        }
         if (restoredDraftNotice) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -732,13 +861,26 @@ fun NewThreadScreen(
             // v0.4.8：标题按 Discuz 上限 80 字截断，并显示字数
             onValueChange = { subject = it.take(80) },
             label = { Text("填写标题") },
-            supportingText = { Text("${subject.length}/80", style = MaterialTheme.typography.labelSmall) },
+            // v0.4.10（B6）：改为「还可输入 X 字」，接近上限变警示色
+            supportingText = {
+                val remaining = 80 - subject.length
+                Text(
+                    "还可输入 $remaining 字",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (remaining <= 10) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
             singleLine = true,
+            // v0.4.10（A7）：标题回车 → 聚焦正文，不换行
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            keyboardActions = KeyboardActions(onNext = { bodyFocus.requestFocus() }),
             colors = OutlinedTextFieldDefaults.colors(
                 unfocusedBorderColor = MaterialTheme.colorScheme.outline,
                 unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
             ),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(titleFocus),
         )
 
         // v0.4.10：主题分类前置到标题下方（横向滚动 Chip 组），不再藏在「发布设置」里
@@ -762,10 +904,17 @@ fun NewThreadScreen(
                         shape = RoundedCornerShape(18.dp),
                         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                         contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.clickable {
-                            selectedCategory = category
-                            restoredCategoryId = category.id
-                        },
+                        // v0.4.10（C5/C6）：可选语义（单选）+ 40dp 高触控
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 40.dp)
+                            .selectable(
+                                selected = selected,
+                                role = Role.RadioButton,
+                                onClick = {
+                                    selectedCategory = category
+                                    restoredCategoryId = category.id
+                                },
+                            ),
                     ) {
                         Text(
                             category.name,
@@ -778,6 +927,8 @@ fun NewThreadScreen(
         } else if (loadingForm) {
             Text("正在加载表单…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
         }
+
+        Spacer(Modifier.height(10.dp))
 
         OutlinedTextField(
             value = contentField,
@@ -797,11 +948,49 @@ fun NewThreadScreen(
                 unfocusedBorderColor = MaterialTheme.colorScheme.outline,
                 unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
             ),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp),
-            minLines = if (pollMode) 4 else 8,
+            // v0.4.10（B1/B4）：默认约 5 行、随内容长高，上限约半屏；聚焦时滚入可视区
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 160.dp, max = maxBodyHeight)
+                .focusRequester(bodyFocus)
+                .bringIntoViewRequester(bodyBiv)
+                .onFocusChanged { if (it.isFocused) scope.launch { runCatching { bodyBiv.bringIntoView() } } },
+            minLines = 5,
     // v0.4.0：编辑框内直接预览 BBCode 样式（加粗/斜体/下划线/颜色/链接），不用去预览页确认
     visualTransformation = BbcodeVisualTransformation(),
         )
+        // v0.4.10（B6）：正文字数提示
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Text(
+                "${contentField.text.length} 字",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        // v0.4.10（B3b）：选中文字后就地出现格式工具条
+        if (contentField.selection.min != contentField.selection.max) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        "已选中 ${contentField.selection.max - contentField.selection.min} 字",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.weight(1f),
+                    )
+                    ToolButton("B") { wrap("[b]", "[/b]", "加粗") }
+                    ToolButton("引用") { wrap("[quote]", "[/quote]", "引用内容") }
+                    ToolButton("颜色") { showColorPicker = true }
+                }
+            }
+        }
 
         // v0.4.0：预览改为独立页面（点按钮才生成一次），编辑区不再实时预览
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -816,55 +1005,82 @@ fun NewThreadScreen(
             )
         }
 
-        // ---------- 投票设置 ----------
+        // ---------- 投票（v0.4.10 A6：从 Tab 降级为正文里的组件，可随时移除） ----------
         if (pollMode) {
-            OutlinedTextField(
-                value = pollOptions,
-                onValueChange = { pollOptions = it },
-                label = { Text("投票选项（每行 1 个，2~${PostActions.Poll.MAX_CHOICES} 项）") },
-                placeholder = { Text("选项一\n选项二\n选项三") },
-                minLines = 4,
-            )
-            if (pollChoices.isNotEmpty()) {
-                Text(
-                    "已填写 ${pollChoices.size} 个选项" +
-                        if (pollChoices.size < 2) "（至少 2 个才能发布）" else "",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (pollChoices.size < 2) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    },
-                )
-            }
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                modifier = Modifier.fillMaxWidth().animateContentSize(tween(150)),
             ) {
-                OutlinedTextField(
-                    value = maxChoices,
-                    onValueChange = { maxChoices = it.filter { c -> c.isDigit() }.take(2) },
-                    label = { Text("最多可选") },
-                    placeholder = { Text("1") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
-                OutlinedTextField(
-                    value = expireDays,
-                    onValueChange = { expireDays = it.filter { c -> c.isDigit() }.take(3) },
-                    label = { Text("记票天数") },
-                    placeholder = { Text("不限") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
+                Column(
+                    Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "投票",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = {
+                            pollMode = false
+                            DiagStats.recordCompose("poll_toggle:off")
+                        }) { Text("移除投票") }
+                    }
+                    OutlinedTextField(
+                        value = pollOptions,
+                        onValueChange = { pollOptions = it },
+                        label = { Text("投票选项（每行 1 个，2~${PostActions.Poll.MAX_CHOICES} 项）") },
+                        placeholder = { Text("选项一\n选项二\n选项三") },
+                        minLines = 4,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(pollFocus)
+                            .bringIntoViewRequester(pollBiv),
+                    )
+                    if (pollChoices.isNotEmpty()) {
+                        Text(
+                            "已填写 ${pollChoices.size} 个选项" +
+                                if (pollChoices.size < 2) "（至少 2 个才能发布）" else "",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (pollChoices.size < 2) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                        )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = maxChoices,
+                            onValueChange = { maxChoices = it.filter { c -> c.isDigit() }.take(2) },
+                            label = { Text("最多可选") },
+                            placeholder = { Text("1") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = expireDays,
+                            onValueChange = { expireDays = it.filter { c -> c.isDigit() }.take(3) },
+                            label = { Text("记票天数") },
+                            placeholder = { Text("不限") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    OptionRow("投票后结果可见", resultVisible) { resultVisible = it }
+                    OptionRow("公开投票参与人", publicVoters) { publicVoters = it }
+                }
             }
-            OptionRow("投票后结果可见", resultVisible) { resultVisible = it }
-            OptionRow("公开投票参与人", publicVoters) { publicVoters = it }
-            HorizontalDivider()
         }
 
-        // v0.4.10：图片九宫格（单张进度 / 失败重试 / 删除确认）
+        // v0.4.10：图片九宫格（单张进度 / 失败重试 / 删除确认 / 点击看大图）
         if (images.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 images.chunked(3).forEach { rowItems ->
@@ -877,7 +1093,12 @@ fun NewThreadScreen(
                                 Modifier
                                     .size(88.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .clickable {
+                                        viewerStartIndex = images.indexOf(item).coerceAtLeast(0)
+                                        showImageViewer = true
+                                        DiagStats.recordCompose("image_preview")
+                                    },
                             ) {
                                 if (item.uri != Uri.EMPTY) {
                                     AsyncImage(
@@ -955,22 +1176,51 @@ fun NewThreadScreen(
             }
         }
 
-        // options toggle
-        Row(
-            Modifier
+        // v0.4.10（A4/C7）：折叠区加 48dp 可点区域，收起时外露已改选项摘要
+        val optionSummary = buildList {
+            if (hiddenReplies) add("回帖仅作者可见")
+            if (!noticeAuthor) add("不接收回复通知")
+            if (orderType) add("回帖倒序")
+            if (!useSign) add("不使用签名")
+            if (disableSmiley) add("禁用表情")
+            if (parseUrlOff) add("禁用链接识别")
+            if (creditTimes.isNotBlank() || creditValue.isNotBlank()) add("回帖奖励")
+        }.joinToString(" · ")
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+            modifier = Modifier
                 .fillMaxWidth()
-                .clickable { showOptions = !showOptions },
-            verticalAlignment = Alignment.CenterVertically,
+                .animateContentSize(tween(150))
+                .semantics { stateDescription = if (showOptions) "已展开" else "已收起" }
+                .clickable {
+                    showOptions = !showOptions
+                    DiagStats.recordCompose(if (showOptions) "options_expand" else "options_collapse")
+                },
         ) {
-            Text(
-                "可见性与附加选项" + if (showOptions) " ▲" else " ▼",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "可见性与附加选项",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(if (showOptions) "▲" else "▼", color = MaterialTheme.colorScheme.primary)
+                }
+                if (!showOptions) {
+                    Text(
+                        optionSummary.ifBlank { "默认设置" },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
         }
 
         if (showOptions) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.fillMaxWidth().animateContentSize(tween(150)), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 // v0.4.8：可见性与附加选项（Discuz 阅读权限由论坛设置控制，这里映射可用的可见性开关）
                 Text(
                     "可见性（阅读权限由论坛控制）",
@@ -1024,9 +1274,11 @@ fun NewThreadScreen(
         }
 
         (formError ?: error)?.let {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = { reloadTick += 1 }) { Text("重试") }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                BannerHint(it, error = true)
+                if (formError != null) {
+                    TextButton(onClick = { reloadTick += 1 }) { Text("重试") }
+                }
             }
         }
 
@@ -1048,24 +1300,36 @@ fun NewThreadScreen(
         tonalElevation = 3.dp,
     ) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                    // v0.4.8：底部快捷工具栏（图片 / @ / 视频 / 引用 / 更多工具 / 发布设置）
+                    // v0.4.10：底部快捷工具栏（图片 / @ / 视频 / 引用 / B / 投票 / 更多），横向可滚动
                     HorizontalDivider(Modifier.padding(vertical = 6.dp))
                     Row(
-                        Modifier.fillMaxWidth(),
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         ToolButton("图片") { pickImages.launch("image/*") }
-                        ToolButton("@") { insertText("@") }
+                        ToolButton("@") {
+                            showMentionPanel = true
+                            if (mentionContacts.isEmpty()) {
+                                mentionLoading = true
+                                scope.launch {
+                                    mentionContacts = runCatching { PersonalClient.loadPm(1) }.getOrDefault(emptyList())
+                                    mentionLoading = false
+                                }
+                            }
+                            DiagStats.recordCompose("mention_open")
+                        }
                         ToolButton("视频") { videoUrl = ""; showVideoDialog = true }
                         ToolButton("引用") { wrap("[quote]", "[/quote]", "引用内容") }
                         ToolButton("B") { styleSelection("[b]", "[/b]", "加粗") }
-                        Spacer(Modifier.weight(1f))
-                        TextButton(onClick = { showMoreTools = !showMoreTools }) {
-                            Text(if (showMoreTools) "收起工具" else "更多工具")
+                        ToolButton(if (pollMode) "移除投票" else "投票") {
+                            pollMode = !pollMode
+                            DiagStats.recordCompose(if (pollMode) "poll_toggle:on" else "poll_toggle:off")
                         }
-                        TextButton(onClick = { showPublishSettings = !showPublishSettings }) {
-                            Text("设置")
+                        ToolButton(if (showMoreTools) "收起工具" else "更多工具") {
+                            showMoreTools = !showMoreTools
                         }
                     }
                     // 更多工具：颜色 / 对齐 / 链接 / 代码 / 隐藏 / 全选
@@ -1097,8 +1361,9 @@ fun NewThreadScreen(
                     HorizontalDivider(Modifier.padding(vertical = 6.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
-                            enabled = canSubmit,
-                            onClick = { scope.launch { submit(false) } },
+                            // v0.4.10（A2）：按钮常驻可点，点击后校验并定位到第一个缺失项
+                            enabled = !sending,
+                            onClick = { validateAndSubmit() },
                             modifier = Modifier.weight(1f),
                         ) {
                             Text(
@@ -1109,14 +1374,21 @@ fun NewThreadScreen(
                                 },
                             )
                         }
-            
+
                         TextButton(
-                            enabled = !sending && (subject.isNotBlank() || contentField.text.isNotBlank()),
+                            enabled = !sending && (subject.isNotBlank() || contentField.text.isNotBlank() || images.isNotEmpty()),
                             onClick = { saveDraft() },
                         ) { Text(if (draftId != null) "更新草稿" else "存草稿") }
                     }
                     draftTip?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        val isError = it in ComposeValidationTips ||
+                            it.startsWith("图片上传失败") ||
+                            (error != null && it == error)
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        )
                     }
         }
     }
@@ -1230,6 +1502,90 @@ fun NewThreadScreen(
         }
     }
 
-    ImmersiveTopBar(title = if (pollMode) "发起投票" else "发帖", onMenu = onMenu)
+    // v0.4.10（B3c）：@ 提示——加载最近私信联系人
+    if (showMentionPanel) {
+        AlertDialog(
+            onDismissRequest = { showMentionPanel = false },
+            title = { Text("提醒谁看") },
+            text = {
+                when {
+                    mentionLoading -> Text("正在加载最近联系人…", style = MaterialTheme.typography.bodySmall)
+                    mentionContacts.isEmpty() ->
+                        Text("没有最近私信联系人，可直接在正文里输入 @用户名", style = MaterialTheme.typography.bodySmall)
+                    else -> Column(
+                        Modifier
+                            .heightIn(max = 320.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        mentionContacts.forEach { pm ->
+                            val name = pmPeerName(pm.title)
+                            if (name.isNotBlank()) {
+                                Text(
+                                    name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            insertText("@${name} ")
+                                            showMentionPanel = false
+                                        }
+                                        .padding(vertical = 10.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showMentionPanel = false }) { Text("关闭") } },
+        )
+    }
+
+    // v0.4.10（B8）：点击九宫格查看大图（复用帖子图片查看器）
+    if (showImageViewer) {
+        val viewable = images.filter { it.uri != Uri.EMPTY }
+        if (viewable.isNotEmpty()) {
+            val startKey = images.getOrNull(viewerStartIndex)?.key
+            ImageViewerDialog(
+                urls = viewable.map { it.uri.toString() },
+                startIndex = viewable.indexOfFirst { it.key == startKey }.coerceAtLeast(0),
+                onDismiss = { showImageViewer = false },
+            )
+        }
+    }
+
+    // v0.4.10（A5）：草稿 / 发布设置上移顶栏，页面只做输入
+    ImmersiveTopBar(
+        title = "发帖",
+        onMenu = onMenu,
+        actions = {
+            IconButton(onClick = { saveDraft() }, enabled = !sending) {
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = if (draftId != null) "更新草稿" else "存草稿",
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+            IconButton(onClick = {
+                showPublishSettings = !showPublishSettings
+                if (showPublishSettings) scope.launch { runCatching { pageScroll.animateScrollTo(0) } }
+            }) {
+                Icon(
+                    Icons.Filled.Settings,
+                    contentDescription = if (showPublishSettings) "收起发布设置" else "发布设置",
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+        },
+    )
+}
+
+/** 从私信会话标题里取对方名字（"我对 X 说" / "X 对我说"） */
+private fun pmPeerName(title: String): String {
+    val t = title.trim()
+    return when {
+        t.startsWith("我对 ") && t.endsWith(" 说") -> t.removePrefix("我对 ").removeSuffix(" 说").trim()
+        t.endsWith(" 对我说") -> t.removeSuffix(" 对我说").trim()
+        else -> t
+    }
 }
 

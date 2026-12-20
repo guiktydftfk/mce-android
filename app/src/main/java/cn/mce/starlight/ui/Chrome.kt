@@ -3,6 +3,7 @@ package cn.mce.starlight.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -31,6 +32,8 @@ fun ImmersiveTopBar(
     onMenu: (() -> Unit)? = null,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    // v0.4.10：顶栏右侧自定义动作槽（发帖页的「存草稿 / 发布设置」图标按钮）
+    actions: @Composable RowScope.() -> Unit = {},
 ) {
     val surface = MaterialTheme.colorScheme.surface
     // v0.3.10：渐变画刷缓存，避免每次重组都新建 Brush（滚动/重组时可省一次分配）
@@ -65,6 +68,7 @@ fun ImmersiveTopBar(
                     .weight(1f)
                     .padding(start = if (onMenu == null) 12.dp else 0.dp),
             )
+            actions()
             if (actionLabel != null && onAction != null) {
                 TextButton(onClick = onAction) { Text(actionLabel) }
         }

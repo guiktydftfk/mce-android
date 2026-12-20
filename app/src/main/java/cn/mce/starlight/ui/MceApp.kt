@@ -900,6 +900,8 @@ fun MceApp() {
                     stack = emptyList()
                     dest = Dest.Feed
                     dataVersion += 1
+                    // v0.4.10：发布成功反馈
+                    appToast = "发布成功"
                 },
             )
 
