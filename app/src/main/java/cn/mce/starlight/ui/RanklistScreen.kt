@@ -54,7 +54,8 @@ fun RanklistScreen(
 ) {
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<RankState>(RankState.Loading) }
-    var tabIndex by remember { mutableStateOf(0) }
+    // v0.4.11：记住当前榜单页签与滚动位置（进帖子再回来不丢）
+    var tabIndex by remember { mutableStateOf(cn.mce.starlight.core.UiMemory.getInt("ranklist_tab", 0)) }
 
     suspend fun load() {
         state = RankState.Loading
@@ -117,7 +118,10 @@ fun RanklistScreen(
                                             MaterialTheme.colorScheme.surfaceVariant
                                         },
                                     )
-                                    .clickable { tabIndex = index }
+                                    .clickable {
+                                        tabIndex = index
+                                        cn.mce.starlight.core.UiMemory.putInt("ranklist_tab", index)
+                                    }
                                     .padding(horizontal = 12.dp, vertical = 6.dp),
                             )
                         }
@@ -125,6 +129,10 @@ fun RanklistScreen(
 
                     LazyColumn(
                         Modifier.fillMaxSize(),
+                        // v0.4.11：每个榜单各自记住滚动位置
+                        state = remember(tabIndex) {
+                            cn.mce.starlight.core.ListStateCache.get("ranklist_$tabIndex")
+                        },
                         contentPadding = PaddingValues(top = 10.dp, bottom = 110.dp),
                     ) {
                         itemsIndexed(current.items, key = { index, item -> "${item.tid ?: item.title}#$index" }) { _, item ->

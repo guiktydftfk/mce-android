@@ -58,7 +58,8 @@ fun SpaceScreen(
 ) {
     val scope = rememberCoroutineScope()
     val tabs = listOf("日志" to "blog", "相册" to "album", "留言板" to "wall", "访客" to "visitor")
-    var tabIndex by remember { mutableStateOf(0) }
+    // v0.4.11：记住当前页签与滚动位置（打开详情再回来不丢）
+    var tabIndex by remember { mutableStateOf(cn.mce.starlight.core.UiMemory.getInt("space_tab_$uid", 0)) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var blogs by remember { mutableStateOf<List<SpaceClient.BlogItem>?>(null) }
@@ -104,7 +105,10 @@ fun SpaceScreen(
                                 if (tabIndex == i) MaterialTheme.colorScheme.primaryContainer
                                 else MaterialTheme.colorScheme.surfaceVariant,
                             )
-                            .clickable { tabIndex = i }
+                            .clickable {
+                                tabIndex = i
+                                cn.mce.starlight.core.UiMemory.putInt("space_tab_$uid", i)
+                            }
                             .padding(horizontal = 14.dp, vertical = 6.dp),
                     )
                 }
@@ -164,7 +168,13 @@ fun SpaceScreen(
                         }
                     }
                 } else {
-                    LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 110.dp)) {
+                    LazyColumn(
+                        // v0.4.11：每个页签各自记住滚动位置
+                        state = remember(tabIndex) {
+                            cn.mce.starlight.core.ListStateCache.get("space_${uid}_$tabIndex")
+                        },
+                        contentPadding = PaddingValues(top = 8.dp, bottom = 110.dp),
+                    ) {
                         when (tabIndex) {
                             0 -> items(blogs.orEmpty(), key = { it.id }) { item ->
                                 SpaceRow(

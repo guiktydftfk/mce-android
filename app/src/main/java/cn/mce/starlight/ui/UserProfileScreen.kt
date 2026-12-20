@@ -94,6 +94,8 @@ fun UserProfileScreen(
                 val p = s.profile
                 LazyColumn(
                     Modifier.fillMaxSize(),
+                    // v0.4.11：进主题/日志等子页再回来保持滚动位置
+                    state = remember { cn.mce.starlight.core.ListStateCache.get("user_profile_$uid") },
                     contentPadding = PaddingValues(
                         top = clampTopInset(topInset) + 64.dp, bottom = 120.dp,
                         start = 16.dp, end = 16.dp,

@@ -110,6 +110,8 @@ fun MagicScreen(
                 } else {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(2),
+                        // v0.4.11：打开道具详情再回来保持滚动位置
+                        state = remember { cn.mce.starlight.core.GridStateCache.get("magic_grid") },
                         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 110.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),

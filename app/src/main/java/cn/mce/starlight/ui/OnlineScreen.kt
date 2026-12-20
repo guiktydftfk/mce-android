@@ -90,6 +90,8 @@ fun OnlineMembersScreen(
                     if (isEmpty()) append(page.rawStats ?: page.caption)
                 }
                 LazyColumn(
+                    // v0.4.11：进用户主页/帖子再回来保持滚动位置
+                    state = remember { cn.mce.starlight.core.ListStateCache.get("online_members") },
                     contentPadding = PaddingValues(
                         top = clampTopInset(topInset) + 96.dp,
                         bottom = 110.dp,

@@ -224,7 +224,11 @@ fun FriendsScreen(
                     Text("还没有好友", style = MaterialTheme.typography.bodyMedium)
                 }
             } else {
-                LazyColumn(contentPadding = PaddingValues(top = clampTopInset(topInset) + 64.dp, bottom = 110.dp)) {
+                LazyColumn(
+                    // v0.4.11：进好友资料/聊天再回来保持滚动位置
+                    state = remember { cn.mce.starlight.core.ListStateCache.get("friends") },
+                    contentPadding = PaddingValues(top = clampTopInset(topInset) + 64.dp, bottom = 110.dp),
+                ) {
                     items(list, key = { it.uid }) { friend ->
                         Row(
                             Modifier

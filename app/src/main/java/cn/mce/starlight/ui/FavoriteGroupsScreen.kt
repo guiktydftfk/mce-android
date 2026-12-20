@@ -83,6 +83,8 @@ fun FavoriteGroupsScreen(
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
+            // v0.4.11：进帖子再回来保持滚动位置
+            state = remember { cn.mce.starlight.core.ListStateCache.get("favorite_groups") },
             contentPadding = PaddingValues(top = clampTopInset(topInset) + 60.dp, bottom = 90.dp, start = 10.dp, end = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {

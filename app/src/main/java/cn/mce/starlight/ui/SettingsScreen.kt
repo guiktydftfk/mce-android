@@ -141,7 +141,7 @@ fun SettingsScreen(
         Column(
             Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(rememberCachedScrollState("settings"))
                 .padding(top = 100.dp, start = 20.dp, end = 20.dp, bottom = 40.dp),
         ) {
             SectionTitle("外观")

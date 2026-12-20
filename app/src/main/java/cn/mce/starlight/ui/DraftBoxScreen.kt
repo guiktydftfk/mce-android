@@ -53,6 +53,8 @@ fun DraftBoxScreen(
         } else {
             LazyColumn(
                 Modifier.fillMaxSize(),
+                // v0.4.11：进草稿编辑再回来保持滚动位置
+                state = remember { cn.mce.starlight.core.ListStateCache.get("draft_box") },
                 contentPadding = PaddingValues(top = clampTopInset(topInset) + 64.dp, bottom = 110.dp),
             ) {
                 items(drafts, key = { it.id }) { draft ->

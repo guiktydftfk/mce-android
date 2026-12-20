@@ -58,7 +58,12 @@ fun PmChatScreen(
     onOpenUser: (Int, String) -> Unit = { _, _ -> },
 ) {
     val scope = rememberCoroutineScope()
-    val listState = rememberLazyListState()
+    // v0.4.11：聊天列表跨页面保持位置（打开对方主页再回来不跳回底部）
+    val listState = remember { cn.mce.starlight.core.ListStateCache.get("pm_chat_$touid") }
+    val visitedBefore = remember(touid) {
+        cn.mce.starlight.core.UiMemory.getInt("pm_chat_visited_$touid", 0) == 1
+    }
+    var initialScrollHandled by remember(touid) { mutableStateOf(false) }
     var chat by remember { mutableStateOf<PersonalClient.PmChat?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var input by remember { mutableStateOf("") }
@@ -106,11 +111,19 @@ fun PmChatScreen(
             }
             .onFailure { error = cn.mce.starlight.core.UiError.friendly(it) }
     }
-    LaunchedEffect(touid) { load() }
-    // 消息数量变化（首次加载 / 发送成功重拉）后自动滚到底部
+    LaunchedEffect(touid) {
+        cn.mce.starlight.core.UiMemory.putInt("pm_chat_visited_$touid", 1)
+        // 首次进入滚到底部；再次进入沿用上次阅读位置
+        load(scrollToEnd = !visitedBefore)
+    }
+    // 消息数量变化（首次加载 / 发送成功重拉）后自动滚到底部；恢复旧位置时不抢滚动
     LaunchedEffect(chat?.messages?.size) {
         val n = chat?.messages?.size ?: 0
-        if (n > 0) listState.requestScrollToItem(n - 1)
+        if (n > 0) {
+            val first = !initialScrollHandled
+            initialScrollHandled = true
+            if (!first || !visitedBefore) listState.requestScrollToItem(n - 1)
+        }
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {

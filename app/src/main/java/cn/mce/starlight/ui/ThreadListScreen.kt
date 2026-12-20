@@ -93,6 +93,8 @@ fun ThreadListScreen(
             initialHasNext = cached?.hasNext ?: true,
             onFirstPage = { page -> cn.mce.starlight.core.FeedCache.put(cacheKey, page) },
             listStateKey = cacheKey,
+            // v0.4.11：打开帖子再回来时复用已加载分页，不再只重拉第一页导致深度滚动位置丢失
+            stateCacheKey = "${cacheKey}_$reloadKey",
             onOpenThread = onOpenThread,
         )
 

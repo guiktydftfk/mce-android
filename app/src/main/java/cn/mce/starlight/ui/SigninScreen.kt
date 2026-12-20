@@ -73,11 +73,16 @@ fun SigninScreen(
     var loadingMore by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    var rankType by remember { mutableStateOf("today") }
+    var rankType by remember { mutableStateOf(cn.mce.starlight.core.UiMemory.getString("signin_rank_type", "today")) }
+    // v0.4.11：页签选择与滚动位置跨页面保持
+    LaunchedEffect(rankType) { cn.mce.starlight.core.UiMemory.putString("signin_rank_type", rankType) }
 
     // 换榜单时给列表一个全新的 state，天然回到顶部
     // （不要在列表还没布局时调用 scrollToItem —— 那会永久挂起，表现为一直转圈）
-    val listState = remember(rankType) { LazyListState() }
+    // v0.4.11：滚动位置按榜单缓存，切走页面再回来不回顶
+    val listState = remember(rankType) {
+        cn.mce.starlight.core.ListStateCache.get("signin_$rankType")
+    }
 
     suspend fun load() {
         loading = true

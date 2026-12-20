@@ -105,6 +105,8 @@ fun FavoritesFeedScreen(
                 )
             }
             else -> LazyColumn(
+                // v0.4.11：进帖子再回来保持滚动位置
+                state = remember { cn.mce.starlight.core.ListStateCache.get("fav_feed") },
                 contentPadding = PaddingValues(
                     top = clampTopInset(topInset) + 96.dp,
                     bottom = 110.dp,

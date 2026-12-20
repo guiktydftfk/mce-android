@@ -82,6 +82,8 @@ fun TaskScreen(
 
             is TaskState.Content -> LazyColumn(
                 Modifier.fillMaxSize(),
+                // v0.4.11：保持滚动位置
+                state = remember { cn.mce.starlight.core.ListStateCache.get("tasks") },
                 contentPadding = PaddingValues(top = clampTopInset(topInset) + 64.dp, bottom = 110.dp),
             ) {
                 message?.let { msg ->

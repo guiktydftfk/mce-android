@@ -39,6 +39,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +57,28 @@ import cn.mce.starlight.data.SearchClient
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 
+/**
+ * v0.4.11：搜索会话记忆（进程内）。
+ * 单页渲染架构下，从搜索结果进入帖子/用户页后 SearchScreen 会被销毁重建；
+ * 之前只缓存了列表滚动位置，查询词与结果全部丢失（返回后是空白搜索页）。
+ * 这里把查询与结果状态留在进程内存里，返回时原样恢复。
+ */
+private object SearchMemory {
+    var mode = "thread"
+    var keyword = ""
+    var error: String? = null
+    var notice: String? = null
+    var threads: List<SearchClient.Hit> = emptyList()
+    var searchPage = 1
+    var users: List<SearchClient.UserHit> = emptyList()
+    var showAdvanced = false
+    var author = ""
+    var boardIndex = -1
+    var daysIndex = 0
+    var orderIndex = 0
+    var resultFilter = ""
+}
+
 /** 搜索：帖子 / 用户 + 高级搜索（作者、版块、时间、排序） */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,32 +88,50 @@ fun SearchScreen(
     onOpenUser: (String, String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val resultsState = remember { cn.mce.starlight.core.ListStateCache.get("search_results") }
 
-    var mode by remember { mutableStateOf("thread") }   // thread | user
-    var keyword by remember { mutableStateOf("") }
+    var mode by remember { mutableStateOf(SearchMemory.mode) }   // thread | user
+    var keyword by remember { mutableStateOf(SearchMemory.keyword) }
     var loading by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf(SearchMemory.error) }
     // 空结果用中性提示（旧实现塞进 error → 红色报错色，把"没搜到"显示成"出错了"）
-    var notice by remember { mutableStateOf<String?>(null) }
-    var threads by remember { mutableStateOf(emptyList<SearchClient.Hit>()) }
+    var notice by remember { mutableStateOf(SearchMemory.notice) }
+    var threads by remember { mutableStateOf(SearchMemory.threads) }
     // v0.4.7：搜索结果分页（加载更多）
-    var searchPage by remember { mutableStateOf(1) }
+    var searchPage by remember { mutableStateOf(SearchMemory.searchPage) }
     var loadingMore by remember { mutableStateOf(false) }
     // v0.4.7：搜索结果下拉刷新
     var pullRefreshing by remember { mutableStateOf(false) }
-    var users by remember { mutableStateOf(emptyList<SearchClient.UserHit>()) }
+    var users by remember { mutableStateOf(SearchMemory.users) }
 
     // advanced
-    var showAdvanced by remember { mutableStateOf(false) }
-    var author by remember { mutableStateOf("") }
-    var boardIndex by remember { mutableStateOf(-1) }
+    var showAdvanced by remember { mutableStateOf(SearchMemory.showAdvanced) }
+    var author by remember { mutableStateOf(SearchMemory.author) }
+    var boardIndex by remember { mutableStateOf(SearchMemory.boardIndex) }
     var boardExpanded by remember { mutableStateOf(false) }
-    var daysIndex by remember { mutableStateOf(0) }
+    var daysIndex by remember { mutableStateOf(SearchMemory.daysIndex) }
     var daysExpanded by remember { mutableStateOf(false) }
-    var orderIndex by remember { mutableStateOf(0) }
+    var orderIndex by remember { mutableStateOf(SearchMemory.orderIndex) }
     var orderExpanded by remember { mutableStateOf(false) }
     // v0.4.8：结果内筛选（在已加载结果里按关键词再筛）
-    var resultFilter by remember { mutableStateOf("") }
+    var resultFilter by remember { mutableStateOf(SearchMemory.resultFilter) }
+
+    // v0.4.11：状态变化写回进程记忆，离开页面再回来可恢复查询与结果
+    SideEffect {
+        SearchMemory.mode = mode
+        SearchMemory.keyword = keyword
+        SearchMemory.error = error
+        SearchMemory.notice = notice
+        SearchMemory.threads = threads
+        SearchMemory.searchPage = searchPage
+        SearchMemory.users = users
+        SearchMemory.showAdvanced = showAdvanced
+        SearchMemory.author = author
+        SearchMemory.boardIndex = boardIndex
+        SearchMemory.daysIndex = daysIndex
+        SearchMemory.orderIndex = orderIndex
+        SearchMemory.resultFilter = resultFilter
+    }
 
     val dayOptions = listOf(null to "不限时间", 7 to "最近 7 天", 30 to "最近 30 天", 365 to "最近一年")
     val orderOptions = listOf("lastpost" to "按回复时间", "dateline" to "按发表时间", "replies" to "按回复数")
@@ -103,6 +144,8 @@ fun SearchScreen(
         threads = emptyList()
         users = emptyList()
         scope.launch {
+            // v0.4.11：新的一次搜索回到结果顶部（从帖子返回时不会触发 doSearch，位置保持）
+            runCatching { resultsState.requestScrollToItem(0) }
             runCatching {
                 if (mode == "user") {
                     users = SearchClient.searchUsers(keyword.trim())
@@ -168,6 +211,7 @@ fun SearchScreen(
                                 threads = emptyList()
                                 users = emptyList()
                                 error = null
+                                resultsState.requestScrollToItem(0)
                             }
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     )
@@ -398,8 +442,8 @@ fun SearchScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                 LazyColumn(
-                    // v0.4.7：记住搜索结果滚动位置
-                    state = remember { cn.mce.starlight.core.ListStateCache.get("search_results") },
+                    // v0.4.7：记住搜索结果滚动位置（v0.4.11：新建搜索时回顶）
+                    state = resultsState,
                     contentPadding = PaddingValues(bottom = 120.dp),
                 ) {
                 if (mode == "thread") {

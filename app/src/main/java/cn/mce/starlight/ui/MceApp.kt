@@ -915,6 +915,7 @@ fun MceApp() {
                 onOpenDraftBox = { push(Route.DraftBox) },
                 onOpenDraft = { id -> push(Route.Compose(null, id)) },
                 onOpenThread = { tid, title -> push(Route.Thread(tid, title)) },
+                reloadKey = dataVersion,
             )
 
             is Route.MyReplies -> MyRepliesScreen(

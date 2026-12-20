@@ -64,12 +64,15 @@ fun MyThreadsScreen(
     onOpenDraftBox: () -> Unit = {},
     onOpenDraft: (Long) -> Unit = {},
     onOpenThread: (Int, String) -> Unit,
+    reloadKey: Int = 0,
 ) {
     Box(Modifier.fillMaxSize()) {
         PagedThreadList(
-            resetKey = Unit,
+            resetKey = reloadKey,
             // v0.4.7：记住「我的主题」滚动位置
             listStateKey = "my_threads",
+            // v0.4.11：复用已加载分页，打开主题再回来不丢位置
+            stateCacheKey = "my_threads_$reloadKey",
             topPadding = topPadding() + 64.dp,
             horizontalPadding = 14.dp,
             showDivider = true,
@@ -143,6 +146,8 @@ fun MyRepliesScreen(
             is PState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
             is PState.Error -> ErrorBlock(s.message) { scope.launch { state = PState.Loading; load() } }
             is PState.Content -> LazyColumn(
+                // v0.4.11：进入帖子再回来保持滚动位置
+                state = remember { cn.mce.starlight.core.ListStateCache.get("my_replies") },
                 contentPadding = PaddingValues(top = topPadding() + 64.dp, bottom = 100.dp, start = 14.dp, end = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -257,6 +262,8 @@ fun FavoritesScreen(
             is PState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
             is PState.Error -> ErrorBlock(s.message) { scope.launch { state = PState.Loading; load() } }
             is PState.Content -> LazyColumn(
+                // v0.4.11：进入帖子再回来保持滚动位置
+                state = remember { cn.mce.starlight.core.ListStateCache.get("favorites") },
                 contentPadding = PaddingValues(top = topPadding() + 64.dp, bottom = 100.dp),
             ) {
                 if (s.items.isEmpty()) { item { EmptyHint("还没有收藏的帖子") } }
@@ -483,6 +490,8 @@ fun NoticesScreen(
                     is PState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
                     is PState.Error -> ErrorBlock(s.message) { scope.launch { noticeState = PState.Loading; loadNotices() } }
                     is PState.Content -> LazyColumn(
+                        // v0.4.11：进入帖子/用户再回来保持滚动位置
+                        state = remember { cn.mce.starlight.core.ListStateCache.get("notices") },
                         contentPadding = PaddingValues(top = 8.dp, bottom = 100.dp),
                     ) {
                         if (s.items.isEmpty()) { item { EmptyHint("暂无提醒") } }
@@ -512,6 +521,8 @@ fun NoticesScreen(
                     is PState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
                     is PState.Error -> ErrorBlock(s.message) { scope.launch { pmState = PState.Loading; loadPm() } }
                     is PState.Content -> LazyColumn(
+                        // v0.4.11：进入私信再回来保持滚动位置
+                        state = remember { cn.mce.starlight.core.ListStateCache.get("pm_list") },
                         contentPadding = PaddingValues(top = 8.dp, bottom = 100.dp),
                     ) {
                         if (s.items.isEmpty()) { item { EmptyHint("暂无私信") } }
