@@ -54,9 +54,11 @@ fun HomeFeedScreen(
     scrollToTopKey: Int = 0,
     /** v0.4.1：首页各导读 tab 的滚动状态（由 MceApp 持有，从帖子返回时保持位置） */
     listStates: MutableMap<String, androidx.compose.foundation.lazy.LazyListState>? = null,
+    /** v0.4.11：当前导读 tab 由上层持有——去「我的」再回来不会被重置回「最新」 */
+    view: String = "newthread",
+    onViewChange: (String) -> Unit = {},
 ) {
     val repo = remember { HttpForumRepository() }
-    var view by remember { mutableStateOf("newthread") }
     // v0.4.1：每个导读 tab 独立滚动状态；从帖子返回时同一 tab 复用原状态（不再回顶）
     val listState: androidx.compose.foundation.lazy.LazyListState? =
         if (listStates == null) null
@@ -108,6 +110,8 @@ fun HomeFeedScreen(
             scrollToTopKey = scrollToTopKey,
             viewPatchTick = viewsTick,
             externalListState = listState,
+            // v0.4.11：按 tab + 刷新版本缓存已加载分页——离开首页再回来不重拉第一页、不丢滚动位置
+            stateCacheKey = "feed_${view}_${reloadKey}_${SettingsStore.feedMinChars}",
             topPadding = clampTopInset(topInset) + 104.dp,
             horizontalPadding = 12.dp,
             initialItems = cached?.threads.orEmpty(),
@@ -191,7 +195,7 @@ fun HomeFeedScreen(
                             if (view == value) MaterialTheme.colorScheme.primaryContainer
                             else MaterialTheme.colorScheme.surfaceVariant,
                         )
-                        .clickable { if (view != value) view = value }
+                        .clickable { if (view != value) onViewChange(value) }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }

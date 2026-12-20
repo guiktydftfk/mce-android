@@ -73,6 +73,29 @@ private class PagedState(initial: List<ThreadSummary> = emptyList(), initialHasN
     var generation = 0
 }
 
+/**
+ * v0.4.11：列表状态的内存缓存。
+ * 首页/版块离开后再回来时，LazyListState 能保住滚动位置，但 PagedState（已加载的分页）
+ * 原先会被重建、自动重拉第一页，导致列表变短、位置丢失（用户反馈「从我的返回首页回到顶端」）。
+ * 这里按 key 缓存 PagedState，返回时原样复用已加载分页；滚动位置由外部 LazyListState 保持一致。
+ */
+private object PagedStateCache {
+    private val map = object : LinkedHashMap<String, PagedState>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PagedState>?): Boolean = size > 8
+    }
+
+    @Synchronized
+    fun get(key: String): PagedState? = map[key]
+
+    @Synchronized
+    fun contains(key: String): Boolean = map.containsKey(key)
+
+    @Synchronized
+    fun put(key: String, state: PagedState) {
+        map[key] = state
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PagedThreadList(
@@ -105,15 +128,21 @@ fun PagedThreadList(
     externalListState: androidx.compose.foundation.lazy.LazyListState? = null,
     /** v0.4.3：滚动位置按 key 缓存，返回上一页时恢复位置 */
     listStateKey: String? = null,
+    /** v0.4.11：跨页面缓存列表状态（已加载分页）的 key；为空则每次重建 */
+    stateCacheKey: String? = null,
     /** v0.4.7：变化时把缓存里的阅读数合并进当前列表（不重新加载） */
     viewPatchTick: Int = 0,
 ) {
     val scope = rememberCoroutineScope()
+    // v0.4.11：命中缓存则复用上次的列表状态（保留已加载分页与滚动位置），返回时不自动重拉第一页
+    val restoredFromCache = remember(resetKey) {
+        stateCacheKey != null && PagedStateCache.contains(stateCacheKey)
+    }
     val st = remember(resetKey) {
-        PagedState(
+        stateCacheKey?.let { PagedStateCache.get(it) } ?: PagedState(
             initial = if (filter == null) initialItems else initialItems.filter(filter),
             initialHasNext = initialHasNext,
-        )
+        ).also { if (stateCacheKey != null) PagedStateCache.put(stateCacheKey, it) }
     }
     val ownListState = remember(resetKey) { LazyListState() }
 
@@ -285,7 +314,19 @@ fun PagedThreadList(
         }
     }
 
-    LaunchedEffect(resetKey) { loadFirst() }
+    LaunchedEffect(resetKey) {
+        if (restoredFromCache) {
+            // v0.4.11：恢复上次会话的列表——复位瞬态标志；只有列表为空或用户停在顶部时才刷新
+            st.refreshing = false
+            st.loadingMore = false
+            st.loading = st.items.isEmpty()
+            if (st.items.isEmpty() || listState.firstVisibleItemIndex <= 1) {
+                loadFirst()
+            }
+        } else {
+            loadFirst()
+        }
+    }
 
     // 触底自动加载（列表为空/没有下一页时不挂监听，避免空转）
     LaunchedEffect(listState, st.hasNext, resetKey) {

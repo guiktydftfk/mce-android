@@ -180,11 +180,14 @@ fun MceApp() {
     var drawerDragIndex by remember { mutableStateOf(-1) }
     val drawerItemBounds = remember { mutableStateMapOf<Int, ClosedFloatingPointRange<Float>>() }
     var stack by remember { mutableStateOf(NavMemory.stack) }
+    // v0.4.11：首页当前导读 tab 放到导航之上——去「我的」再回来仍是原 tab（不再被重置回「最新」）
+    var feedView by remember { mutableStateOf(NavMemory.feedView) }
 
     // v0.4.7：把导航状态写入进程内记忆（旋转重建后可恢复）
-    LaunchedEffect(dest, stack) {
+    LaunchedEffect(dest, stack, feedView) {
         NavMemory.dest = dest
         NavMemory.stack = stack
+        NavMemory.feedView = feedView
     }
     // v0.4.1：类 iOS 页面滑动转场（进新页从右滑入 / 返回轻滑），配合左边缘右滑返回
     val pageSlide = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -806,6 +809,8 @@ fun MceApp() {
                                     onOpenThread = { push(Route.Thread(it.id, it.title)) },
                                     scrollToTopKey = feedTopTick,
                                     listStates = feedListStates,
+                                    view = feedView,
+                                    onViewChange = { feedView = it },
                                 )
                             }
                             // v0.4.7：左栏顶部提示当前正在阅读的帖子
@@ -1033,6 +1038,8 @@ fun MceApp() {
                     onOpenThread = { push(Route.Thread(it.id, it.title)) },
                     scrollToTopKey = feedTopTick,
                     listStates = feedListStates,
+                    view = feedView,
+                    onViewChange = { feedView = it },
                 )
 
                 Dest.Profile -> ProfileScreen(
@@ -1251,4 +1258,6 @@ fun MceApp() {
 private object NavMemory {
     var dest: Dest? = null
     var stack: List<Route> = emptyList()
+    // v0.4.11：首页当前导读 tab（旋转重建后也保持）
+    var feedView: String = "newthread"
 }
