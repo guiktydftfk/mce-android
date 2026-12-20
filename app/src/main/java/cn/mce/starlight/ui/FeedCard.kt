@@ -1,7 +1,12 @@
 package cn.mce.starlight.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -67,17 +73,34 @@ fun FeedCard(
     onThumbLoaded: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
+    // v0.4.13：按压反馈（轻微缩小）
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.985f else 1f,
+        animationSpec = tween(120),
+        label = "feedCardPress",
+    )
     // v0.4.1：与帖子详情一致的卡片化（圆角 + 浅底色 + 卡片间距），不再靠纯留白分层
     Box(
         modifier
             .fillMaxWidth()
             .padding(horizontal = 10.dp, vertical = 5.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .iosGlass(16),
     ) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onClick)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = LocalIndication.current,
+                    onClickLabel = "打开帖子",
+                    onClick = onClick,
+                )
                 .padding(horizontal = 12.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -93,7 +116,7 @@ fun FeedCard(
             ) {
                 val avatar = thread.avatarUrl
                 if (!avatar.isNullOrBlank()) {
-                    AsyncImage(model = avatar, contentDescription = null, modifier = Modifier.fillMaxSize())
+                    AsyncImage(model = avatar, contentDescription = "作者头像", modifier = Modifier.fillMaxSize())
                 }
             }
             Text(thread.author ?: "匿名", style = MaterialTheme.typography.labelMedium)
@@ -152,7 +175,7 @@ fun FeedCard(
             }
             AsyncImage(
                 model = thumbRequest,
-                contentDescription = null,
+                contentDescription = "帖子配图",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxWidth()

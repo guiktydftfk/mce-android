@@ -1,5 +1,7 @@
 package cn.mce.starlight.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -16,14 +18,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
@@ -37,6 +42,9 @@ fun DraggableRefreshFab(
     enabled: Boolean = true,
 ) {
     var drag by remember { mutableStateOf(Offset.Zero) }
+    // v0.4.13：点击刷新时转一圈的反馈
+    val scope = rememberCoroutineScope()
+    val rotation = remember { Animatable(0f) }
 
     Box(
         modifier
@@ -58,14 +66,22 @@ fun DraggableRefreshFab(
                     )
                 }
             }
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled, onClick = {
+                onClick()
+                scope.launch {
+                    rotation.snapTo(0f)
+                    rotation.animateTo(360f, animationSpec = tween(500))
+                }
+            }),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             Icons.Filled.Refresh,
             contentDescription = "刷新",
             tint = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.size(26.dp),
+            modifier = Modifier
+                .size(26.dp)
+                .graphicsLayer { rotationZ = rotation.value },
         )
     }
 }

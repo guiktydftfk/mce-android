@@ -21,11 +21,16 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -55,6 +60,8 @@ fun ReplyComposer(
     focusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier,
 ) {
+    // v0.4.13：工具栏只在输入框聚焦或有内容时展开，阅读时少占一屏高度
+    var inputFocused by remember { mutableStateOf(false) }
     Column(
         modifier
             .fillMaxWidth()
@@ -72,6 +79,7 @@ fun ReplyComposer(
                 maxLines = 4,
                 modifier = Modifier
                     .weight(1f)
+                    .onFocusChanged { inputFocused = it.isFocused }
                     .then(
                         if (focusRequester != null) Modifier.focusRequester(focusRequester)
                         else Modifier,
@@ -116,15 +124,17 @@ fun ReplyComposer(
                 }
             }
         }
-        // 表情 / @ / 图片工具栏（可横滑，窄屏友好）
-        ScrollableActionRow(horizontalPadding = 0) {
-            TextButton(onClick = onOpenSmiley) { Text("表情") }
-            TextButton(onClick = onOpenMention) { Text("@ 提及") }
-            TextButton(enabled = !uploadingImage, onClick = onPickImage) {
-                Text(if (uploadingImage) "上传中…" else "图片")
-            }
-            if (replyToAuthor != null) {
-                TextButton(onClick = onCancelReply) { Text("取消楼层回复") }
+        // 表情 / @ / 图片工具栏（聚焦或有内容时展开；可横滑，窄屏友好）
+        if (inputFocused || replyText.text.isNotBlank() || images.isNotEmpty() || replyToAuthor != null || uploadingImage) {
+            ScrollableActionRow(horizontalPadding = 0) {
+                TextButton(onClick = onOpenSmiley) { Text("表情") }
+                TextButton(onClick = onOpenMention) { Text("@ 提及") }
+                TextButton(enabled = !uploadingImage, onClick = onPickImage) {
+                    Text(if (uploadingImage) "上传中…" else "图片")
+                }
+                if (replyToAuthor != null) {
+                    TextButton(onClick = onCancelReply) { Text("取消楼层回复") }
+                }
             }
         }
     }

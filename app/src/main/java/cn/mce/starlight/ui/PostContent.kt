@@ -248,20 +248,20 @@ internal fun PostItem(
                     .size(if (isOp) 44.dp else 36.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable(onClick = onOpenUser),
+                    .clickable(onClickLabel = "查看用户主页", onClick = onOpenUser),
             ) {
                 val url = post.avatarUrl
                 if (!url.isNullOrBlank()) {
                     AsyncImage(
                         model = url,
-                        contentDescription = "查看图片",
+                        contentDescription = "用户头像",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
             }
             Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f).clickable(onClick = onOpenUser)) {
+            Column(Modifier.weight(1f).clickable(onClickLabel = "查看用户主页", onClick = onOpenUser)) {
                 Text(
                     post.author,
                     style = if (isOp) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,

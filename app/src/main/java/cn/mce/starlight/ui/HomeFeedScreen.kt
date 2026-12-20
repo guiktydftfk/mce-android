@@ -37,7 +37,7 @@ private val GUIDE_TABS = listOf(
     "newthread" to "最新",
     "hot" to "热帖",
     "digest" to "精华",
-    "sofa" to "沙发",
+    "sofa" to "最新回复",
 )
 
 /**
@@ -193,18 +193,28 @@ fun HomeFeedScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 GUIDE_TABS.forEach { (value, label) ->
+                    val selected = view == value
+                    // v0.4.13：选中态颜色平滑过渡
+                    val tabBg by androidx.compose.animation.animateColorAsState(
+                        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceVariant,
+                        animationSpec = androidx.compose.animation.core.tween(180),
+                        label = "guideTabBg",
+                    )
+                    val tabFg by androidx.compose.animation.animateColorAsState(
+                        targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        animationSpec = androidx.compose.animation.core.tween(180),
+                        label = "guideTabFg",
+                    )
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (view == value) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = tabFg,
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                if (view == value) MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.surfaceVariant,
-                            )
-                            .clickable { if (view != value) onViewChange(value) }
+                            .background(tabBg)
+                            .clickable { if (!selected) onViewChange(value) }
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }

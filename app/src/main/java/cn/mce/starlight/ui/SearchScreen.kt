@@ -246,25 +246,33 @@ fun SearchScreen(
                             Row(
                                 Modifier
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
                                     h,
                                     style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier.clickable { keyword = h; doSearch() },
+                                    modifier = Modifier
+                                        .clickable { keyword = h; doSearch() }
+                                        .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                                 )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    "×",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.clickable {
-                                        cn.mce.starlight.core.SearchHistory.remove(h)
-                                        hist = cn.mce.starlight.core.SearchHistory.items()
-                                    },
-                                )
+                                // v0.4.13：× 独立成 28dp 触控块并拉开间距，避免点删除时误触搜索
+                                Box(
+                                    Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            cn.mce.starlight.core.SearchHistory.remove(h)
+                                            hist = cn.mce.starlight.core.SearchHistory.items()
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        "×",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                         Text(
@@ -413,6 +421,45 @@ fun SearchScreen(
 
             if (loading) {
                 Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+            } else if (keyword.isBlank() && threads.isEmpty() && users.isEmpty() && error == null) {
+                // v0.4.13：空状态不再是一整片纯黑，给图标 + 引导 + 推荐词
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 72.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(
+                        Icons.Filled.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                        modifier = Modifier.size(56.dp),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        if (mode == "user") "输入用户名或 UID，找星宝" else "输入关键词，搜索帖子和用户",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("签到", "龙盾局", "活动").forEach { kw ->
+                            Text(
+                                kw,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .clickable {
+                                        keyword = kw
+                                        doSearch()
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                            )
+                        }
+                    }
+                }
             } else {
                 error?.let {
                     Text(

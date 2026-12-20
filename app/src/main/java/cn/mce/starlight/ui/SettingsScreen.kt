@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -77,6 +78,8 @@ fun SettingsScreen(
     var showErrLog by remember { mutableStateOf(false) }
     // v0.4.7：启动页首图（切换后刷新预览）
     var splashTick by remember { mutableStateOf(0) }
+    // v0.4.13：定时深色时段用时间选择器编辑（null / "start" / "end"）
+    var editingDarkHour by remember { mutableStateOf<String?>(null) }
 
     // v0.4.7：启动页首图选择器
     val pickSplash = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -141,7 +144,7 @@ fun SettingsScreen(
         Column(
             Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberCachedScrollState("settings"))
+                .verticalScroll(rememberScrollState())
                 .padding(top = 100.dp, start = 20.dp, end = 20.dp, bottom = 40.dp),
         ) {
             SectionTitle("外观")
@@ -232,12 +235,40 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                TextButton(onClick = {
-                    SettingsStore.updateDarkHours((SettingsStore.darkStartHour + 1) % 24, SettingsStore.darkEndHour)
-                }) { Text("开始 +1") }
-                TextButton(onClick = {
-                    SettingsStore.updateDarkHours(SettingsStore.darkStartHour, (SettingsStore.darkEndHour + 1) % 24)
-                }) { Text("结束 +1") }
+                TextButton(onClick = { editingDarkHour = "start" }) {
+                    Text("开始 ${SettingsStore.darkStartHour}:00")
+                }
+                TextButton(onClick = { editingDarkHour = "end" }) {
+                    Text("结束 ${SettingsStore.darkEndHour}:00")
+                }
+            }
+            // v0.4.13：时间选择器（替代只能 +1 循环的小时按钮）
+            editingDarkHour?.let { which ->
+                val isStart = which == "start"
+                val initial = if (isStart) SettingsStore.darkStartHour else SettingsStore.darkEndHour
+                val pickerState = androidx.compose.material3.rememberTimePickerState(
+                    initialHour = initial,
+                    initialMinute = 0,
+                    is24Hour = true,
+                )
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { editingDarkHour = null },
+                    title = { Text(if (isStart) "选择开始时间" else "选择结束时间") },
+                    text = { androidx.compose.material3.TimePicker(state = pickerState) },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            if (isStart) {
+                                SettingsStore.updateDarkHours(pickerState.hour, SettingsStore.darkEndHour)
+                            } else {
+                                SettingsStore.updateDarkHours(SettingsStore.darkStartHour, pickerState.hour)
+                            }
+                            editingDarkHour = null
+                        }) { Text("确定") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { editingDarkHour = null }) { Text("取消") }
+                    },
+                )
             }
 
             Spacer(Modifier.height(8.dp))
@@ -503,7 +534,6 @@ fun SettingsScreen(
                 )
             }
 
-            HorizontalDivider(Modifier.padding(vertical = 16.dp))
             HorizontalDivider(Modifier.padding(vertical = 16.dp))
 
             // v0.4.1：存储 —— 显示缓存占用 + 一键清理（图片/首页列表等可再生成缓存）
@@ -968,10 +998,28 @@ fun SettingsScreen(
 
 @Composable
 private fun SectionTitle(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        fontWeight = FontWeight.Bold,
-    )
+    // v0.4.13：分组标题做成小色块条，扫读时一眼分开各段
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .width(3.dp)
+                .height(14.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(MaterialTheme.colorScheme.primary),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold,
+        )
+    }
 }

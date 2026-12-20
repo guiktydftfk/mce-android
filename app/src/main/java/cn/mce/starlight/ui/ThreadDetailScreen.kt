@@ -47,7 +47,6 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -89,6 +88,7 @@ import cn.mce.starlight.data.TextKind
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -276,6 +276,8 @@ fun ThreadDetailScreen(
 
     // v0.3.6：回帖输入框支持表情 + @ 提及
     var showSmiley by remember { mutableStateOf(false) }
+    // v0.4.13：@ 面板同时展示最近私信联系人（与发帖页一致）
+    var mentionRecent by remember { mutableStateOf(emptyList<cn.mce.starlight.data.PersonalClient.PmItem>()) }
     // v0.4.12：操作行「更多」下拉 / 打赏明细弹窗 / 回复框聚焦
     var moreActionsExpanded by remember { mutableStateOf(false) }
     var showRewardList by remember { mutableStateOf(false) }
@@ -635,22 +637,6 @@ fun ThreadDetailScreen(
                             }
                         }
                         ThreadActionButton(icon = Icons.Filled.Share, label = "分享") { showShare = true }
-                        val opPid = s.detail.posts.firstOrNull()?.pid
-                        if (opPid != null) {
-                            ThreadActionButton(icon = Icons.Filled.ThumbUp, label = "赞赏") {
-                                scope.launch {
-                                    val r = RateClient.loadForm(tid, opPid)
-                                    val f = r.form
-                                    if (f == null) {
-                                        toast = r.message ?: "赞赏表单加载失败（可能未登录）"
-                                    } else {
-                                        rateIsReward = true
-                                        ratePid = opPid
-                                        rateForm = f
-                                    }
-                                }
-                            }
-                        }
                         ThreadActionButton(icon = Icons.Filled.Send, label = "回复") {
                             replyFocus.requestFocus()
                         }
@@ -1191,7 +1177,40 @@ fun ThreadDetailScreen(
                 ImageViewerDialog(urls = viewerList, startIndex = viewerIndex) { viewerList = emptyList() }
             }
 
-        // v0.4.12：赞赏入口移到操作行（原右下角悬浮按钮会遮挡正文/回复链接）
+        // v0.4.13：按用户要求保留右下角「赞赏」悬浮按钮（操作行不再重复放入）
+        detail?.let { d ->
+            val opPid = d.posts.firstOrNull()?.pid
+            if (opPid != null) {
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            val r = RateClient.loadForm(tid, opPid)
+                            val f = r.form
+                            if (f == null) {
+                                toast = r.message ?: "赞赏表单加载失败（可能未登录）"
+                            } else {
+                                rateIsReward = true
+                                ratePid = opPid
+                                rateForm = f
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 14.dp, bottom = 128.dp)
+                        .background(
+                            MaterialTheme.colorScheme.primaryContainer,
+                            RoundedCornerShape(20.dp),
+                        ),
+                ) {
+                    Text(
+                        "赞赏",
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
+        }
         // v0.4.7：回帖发送逻辑（UI 已抽到 ReplyComposer）
         fun sendReply() {
             val d = detail ?: return
@@ -1276,7 +1295,16 @@ fun ThreadDetailScreen(
                 uploadingImage = uploadingImage,
                 onPickImage = { pickReplyImages.launch("image/*") },
                 onOpenSmiley = { keyboard?.hide(); showSmiley = true },
-                onOpenMention = { keyboard?.hide(); showMention = true },
+                onOpenMention = {
+                    keyboard?.hide()
+                    showMention = true
+                    // v0.4.13：加载最近私信联系人（与发帖页 @ 面板一致）
+                    scope.launch {
+                        mentionRecent = runCatching {
+                            cn.mce.starlight.data.PersonalClient.loadPm(1)
+                        }.getOrDefault(emptyList())
+                    }
+                },
                 focusRequester = replyFocus,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
@@ -1373,6 +1401,37 @@ fun ThreadDetailScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                        }
+                    }
+                    // v0.4.13：最近私信联系人（联系人面板不再只在本页作者里选）
+                    if (mentionRecent.isNotEmpty()) {
+                        HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                        Text(
+                            "最近联系人",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 4.dp),
+                        )
+                        mentionRecent.forEach { pm ->
+                            val name = pmPeerName(pm.title)
+                            if (name.isNotBlank()) {
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            replyText = replyText.insertAtCursor("@$name ")
+                                            showMention = false
+                                        }
+                                        .padding(vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1472,7 +1531,7 @@ fun ThreadDetailScreen(
     }
 }
 
-/** v0.4.12：帖子操作行的紧凑图标按钮（44dp 级别触控 + 图标 + 文字） */
+/** v0.4.12：帖子操作行的紧凑图标按钮（44dp 级别触控 + 图标 + 文字，选中态轻微弹跳） */
 @Composable
 private fun ThreadActionButton(
     icon: ImageVector,
@@ -1485,6 +1544,11 @@ private fun ThreadActionButton(
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
+    val iconScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (active) 1.08f else 1f,
+        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 500f),
+        label = "actionActive",
+    )
     Row(
         Modifier
             .clip(RoundedCornerShape(10.dp))
@@ -1496,9 +1560,24 @@ private fun ThreadActionButton(
             icon,
             contentDescription = null,
             tint = tint,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier
+                .size(18.dp)
+                .graphicsLayer {
+                    scaleX = iconScale
+                    scaleY = iconScale
+                },
         )
         Spacer(Modifier.width(4.dp))
         Text(label, style = MaterialTheme.typography.labelMedium, color = tint)
+    }
+}
+
+/** v0.4.13：从私信会话标题里取对方名字（与发帖页 @ 面板一致） */
+private fun pmPeerName(title: String): String {
+    val t = title.trim()
+    return when {
+        t.startsWith("我对 ") && t.endsWith(" 说") -> t.removePrefix("我对 ").removeSuffix(" 说").trim()
+        t.endsWith(" 对我说") -> t.removeSuffix(" 对我说").trim()
+        else -> t
     }
 }

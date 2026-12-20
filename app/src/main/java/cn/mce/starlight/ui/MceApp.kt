@@ -33,6 +33,18 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Text
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -555,12 +567,34 @@ fun MceApp() {
             }
             @Composable
             fun DrawerEntry(index: Int, label: String, selected: Boolean) {
+                // v0.4.13：菜单项加图标；两个硬编码帖子入口加副标题说明
+                val entryIcon = when (index) {
+                    0 -> Icons.Filled.Home
+                    1 -> Icons.Filled.Person
+                    2 -> Icons.Filled.CheckCircle
+                    3 -> Icons.Filled.Call
+                    4 -> Icons.Filled.Edit
+                    5 -> Icons.Filled.List
+                    6 -> Icons.Filled.Star
+                    7 -> Icons.Filled.List
+                    8 -> Icons.Filled.Search
+                    9 -> Icons.Filled.Star
+                    10 -> Icons.Filled.Notifications
+                    11 -> Icons.Filled.Settings
+                    else -> null
+                }
                 DrawerItem(
                     label = label,
                     // 拖动时由浮层画高亮，条目只负责加粗
                     selected = (drawerDragIndex == index) || (selected && !drawerDragActive),
                     showHighlight = !drawerDragActive && selected,
                     sheen = sheen,
+                    icon = entryIcon,
+                    subtitle = when (index) {
+                        3 -> "活动帖 · 为星打Call"
+                        7 -> "论坛常用汇总帖"
+                        else -> null
+                    },
                     onClick = { dragActions[index]() },
                     modifier = Modifier
                         .onGloballyPositioned { coords ->
@@ -652,24 +686,24 @@ fun MceApp() {
                             DrawerEntry(7, "常用表单汇总", false)
                             // v0.4.5：收藏板块管理
                             // v0.4.6：收藏分组/备注
-                            DrawerItem(label = "收藏分组", selected = false, sheen = sheen) {
+                            DrawerItem(label = "收藏分组", selected = false, sheen = sheen, icon = Icons.Filled.Star) {
                                 dest = Dest.Feed
                                 stack = listOf(Route.FavoriteGroups)
                                 closeDrawer()
                             }
-                            DrawerItem(label = "收藏板块", selected = false, sheen = sheen) {
+                            DrawerItem(label = "收藏板块", selected = false, sheen = sheen, icon = Icons.Filled.Star) {
                                 dest = Dest.Feed
                                 stack = listOf(Route.BoardFavorites)
                                 closeDrawer()
                             }
                             // v0.4.4：最近浏览（放在常用表单下面）
-                            DrawerItem(label = "最近浏览", selected = false, sheen = sheen) {
+                            DrawerItem(label = "最近浏览", selected = false, sheen = sheen, icon = Icons.Filled.List) {
                                 dest = Dest.Feed
                                 stack = listOf(Route.RecentThreads)
                                 closeDrawer()
                             }
                             // v0.4.8：关注板块聚合（收藏板块新帖）
-                            DrawerItem(label = "关注板块", selected = false, sheen = sheen) {
+                            DrawerItem(label = "关注板块", selected = false, sheen = sheen, icon = Icons.Filled.Favorite) {
                                 dest = Dest.Feed
                                 stack = listOf(Route.FavFeed)
                                 closeDrawer()
@@ -678,7 +712,7 @@ fun MceApp() {
                             DrawerEntry(8, "搜索", dest == Dest.Search)
                             DrawerEntry(9, "排行榜", dest == Dest.Ranklist)
                             // v0.4.8：在线会员
-                            DrawerItem(label = "在线会员", selected = false, sheen = sheen) {
+                            DrawerItem(label = "在线会员", selected = false, sheen = sheen, icon = Icons.Filled.Person) {
                                 dest = Dest.Feed
                                 stack = listOf(Route.Online)
                                 closeDrawer()

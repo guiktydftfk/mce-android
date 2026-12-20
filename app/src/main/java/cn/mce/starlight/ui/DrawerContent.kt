@@ -1,15 +1,27 @@
 package cn.mce.starlight.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import cn.mce.starlight.core.BoardFavorites
 import cn.mce.starlight.data.ForumBoard
+import coil.compose.AsyncImage
 
 /**
  * v0.4.7：侧栏抽屉内容（从 MceApp 拆出）。
@@ -18,13 +30,43 @@ import cn.mce.starlight.data.ForumBoard
  */
 @Composable
 fun DrawerHeader(loggedIn: Boolean, username: String?) {
-    Column(Modifier.padding(start = 20.dp, top = 28.dp, bottom = 10.dp)) {
-        Text("MCE星光班", style = MaterialTheme.typography.titleLarge)
-        Text(
-            if (loggedIn) "已登录 · ${username ?: "成员"}" else "未登录 · 打开即提示登录",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    Row(
+        Modifier.padding(start = 20.dp, end = 16.dp, top = 24.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // v0.4.13：抽屉头部加头像（无头像时显示昵称首字）
+        Box(
+            Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            val avatar = cn.mce.starlight.core.SessionStore.avatarUrl
+            if (!avatar.isNullOrBlank()) {
+                AsyncImage(
+                    model = avatar,
+                    contentDescription = "头像",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Text(
+                    (username ?: "M").take(1),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text("MCE星光班", style = MaterialTheme.typography.titleLarge)
+            Text(
+                if (loggedIn) "已登录 · ${username ?: "成员"}" else "未登录 · 打开即提示登录",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
     HorizontalDivider(Modifier.padding(vertical = 6.dp))
 }

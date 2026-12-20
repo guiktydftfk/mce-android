@@ -22,9 +22,22 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -293,63 +307,30 @@ fun ProfileScreen(
                         }
                     }
 
-                    // 常用入口
+                    // 常用入口（v0.4.13：分组 + 图标 + 右箭头）
                     item {
                         Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    MaterialTheme.colorScheme.surfaceVariant,
-                                    RoundedCornerShape(12.dp),
-                                )
-                                .padding(vertical = 4.dp),
+                            Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            listOf(
-                                "\u6211\u7684\u4e3b\u9898" to "do=thread&view=me",
-                                "\u6211\u7684\u56de\u590d" to "do=thread&type=reply",
-                                "\u6211\u7684\u6536\u85cf" to "do=favorite",
-                                "\u6d88\u606f\u63d0\u9192" to "do=notice",
-                                "\u6211\u7684\u52cb\u7ae0" to "do=medal",
-                                "\u6211\u7684\u597d\u53cb" to "do=friend",
-                                "\u9053\u5177\u4e2d\u5fc3" to "mod=magic",
-                                "\u7f16\u8f91\u8d44\u6599" to "spacecp&ac=profile",
-                                "\u8d26\u53f7\u5b89\u5168" to "spacecp&ac=password",
-                            ).forEach { (label, path) ->
-                                Text(
-                                    label,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onOpenPage(path, label) }
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                )
+                            ProfileMenuGroup("内容") {
+                                ProfileMenuItem(Icons.Filled.List, "我的主题") { onOpenPage("do=thread&view=me", "我的主题") }
+                                ProfileMenuItem(Icons.Filled.Email, "我的回复") { onOpenPage("do=thread&type=reply", "我的回复") }
+                                ProfileMenuItem(Icons.Filled.Star, "我的收藏") { onOpenPage("do=favorite", "我的收藏") }
                             }
-                            // v0.4.1：我的资料（个人资料详情页）
-                            Text(
-                                "我的资料",
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onOpenMyProfile() }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                            )
-                            // v0.3.4：好友码 / 扫一扫（放在入口列表末尾，不改变原有跳转逻辑）
-                            Text(
-                                "我的好友码",
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onOpenFriendQr() }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                            )
-                            Text(
-                                "扫一扫（加好友）",
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onOpenScan() }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                            )
+                            ProfileMenuGroup("社交") {
+                                ProfileMenuItem(Icons.Filled.Notifications, "消息提醒") { onOpenPage("do=notice", "消息提醒") }
+                                ProfileMenuItem(Icons.Filled.Star, "我的勋章") { onOpenPage("do=medal", "我的勋章") }
+                                ProfileMenuItem(Icons.Filled.Person, "我的好友") { onOpenPage("do=friend", "我的好友") }
+                                ProfileMenuItem(Icons.Filled.ShoppingCart, "道具中心") { onOpenPage("mod=magic", "道具中心") }
+                            }
+                            ProfileMenuGroup("账号") {
+                                ProfileMenuItem(Icons.Filled.Edit, "编辑资料") { onOpenPage("spacecp&ac=profile", "编辑资料") }
+                                ProfileMenuItem(Icons.Filled.Lock, "账号安全") { onOpenPage("spacecp&ac=password", "账号安全") }
+                                ProfileMenuItem(Icons.Filled.AccountCircle, "我的资料") { onOpenMyProfile() }
+                                ProfileMenuItem(Icons.Filled.Share, "我的好友码") { onOpenFriendQr() }
+                                ProfileMenuItem(Icons.Filled.Search, "扫一扫（加好友）") { onOpenScan() }
+                            }
                         }
                     }
 
@@ -490,4 +471,50 @@ private fun staffColor(staff: String): androidx.compose.ui.graphics.Color = when
 private fun displayStatName(name: String): String = when (name) {
     "积分" -> "星光值"
     else -> name
+}
+
+/** v0.4.13：我的页菜单分组（小标题 + 圆角卡片） */
+@Composable
+private fun ProfileMenuGroup(title: String, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            title,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 4.dp, top = 6.dp, bottom = 6.dp),
+        )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
+                .padding(vertical = 4.dp),
+        ) { content() }
+    }
+}
+
+/** v0.4.13：我的页菜单行（图标 + 文字 + 右箭头） */
+@Composable
+private fun ProfileMenuItem(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }

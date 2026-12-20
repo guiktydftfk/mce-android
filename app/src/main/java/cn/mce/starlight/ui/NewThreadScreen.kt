@@ -183,6 +183,8 @@ fun NewThreadScreen(
     var loadingForm by remember { mutableStateOf(false) }
     var reloadTick by remember { mutableStateOf(0) }
     var formError by remember { mutableStateOf<String?>(null) }
+    // v0.4.13：分类未选不再一进页就标红，校验失败后才红
+    var categoryError by remember { mutableStateOf(false) }
 
     var subject by remember { mutableStateOf(draft?.title ?: "") }
     var contentField by remember { mutableStateOf(TextFieldValue(draft?.content ?: "")) }
@@ -699,6 +701,12 @@ fun NewThreadScreen(
     }
 
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    // v0.4.13：表单填齐时发布按钮才亮主色，空表单用低饱和色（仍可点，点了会校验）
+    val formReady = subject.isNotBlank() && contentField.text.isNotBlank() &&
+        (categories.isEmpty() || selectedCategory != null) &&
+        (!pollMode || pollChoices.size >= 2)
+    // v0.4.13：顶栏与底部「存草稿」共用同一可保存条件
+    val canSaveDraft = !sending && (subject.isNotBlank() || contentField.text.isNotBlank() || images.isNotEmpty())
 
     // v0.4.10（A2）：发布按钮常驻可点，点击后按顺序校验，定位到第一个缺失项并说明
     fun validateAndSubmit() {
@@ -718,6 +726,7 @@ fun NewThreadScreen(
             failedImages -> "images"
             else -> ""
         }
+        categoryError = field == "category"
         if (field.isNotEmpty()) {
             DiagStats.recordCompose("validate_fail:$field")
             draftTip = when (field) {
@@ -926,9 +935,9 @@ fun NewThreadScreen(
         // v0.4.10：主题分类前置到标题下方（横向滚动 Chip 组），不再藏在「发布设置」里
         if (categories.isNotEmpty()) {
             Text(
-                if (selectedCategory == null) "主题分类（必选）" else "主题分类",
+                if (selectedCategory == null) "主题分类 *" else "主题分类",
                 style = MaterialTheme.typography.labelMedium,
-                color = if (selectedCategory == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (categoryError && selectedCategory == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 10.dp),
             )
             Row(
@@ -953,6 +962,7 @@ fun NewThreadScreen(
                                 onClick = {
                                     selectedCategory = category
                                     restoredCategoryId = category.id
+                                    categoryError = false
                                 },
                             ),
                     ) {
@@ -1404,6 +1414,13 @@ fun NewThreadScreen(
                             // v0.4.10（A2）：按钮常驻可点，点击后校验并定位到第一个缺失项
                             enabled = !sending,
                             onClick = { validateAndSubmit() },
+                            // v0.4.13：空表单用低饱和色，填齐后变亮主色
+                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                containerColor = if (formReady) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = if (formReady) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
                             modifier = Modifier.weight(1f),
                         ) {
                             Text(
@@ -1416,7 +1433,7 @@ fun NewThreadScreen(
                         }
 
                         TextButton(
-                            enabled = !sending && (subject.isNotBlank() || contentField.text.isNotBlank() || images.isNotEmpty()),
+                            enabled = canSaveDraft,
                             onClick = { saveDraft() },
                         ) { Text(if (draftId != null) "更新草稿" else "存草稿") }
                     }
@@ -1598,11 +1615,16 @@ fun NewThreadScreen(
         title = "发帖",
         onMenu = onMenu,
         actions = {
-            IconButton(onClick = { saveDraft() }, enabled = !sending) {
+            IconButton(
+                onClick = { saveDraft() },
+                // v0.4.13：与底部「存草稿」保持同一禁用态
+                enabled = canSaveDraft,
+            ) {
                 Icon(
                     Icons.Filled.Check,
                     contentDescription = if (draftId != null) "更新草稿" else "存草稿",
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = if (canSaveDraft) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
                 )
             }
         },

@@ -135,13 +135,18 @@ internal fun DrawerItem(
     secondary: Boolean = false,
     /** v0.4.7：板块分组标题（二级标题，与普通菜单项、三级板块明显区分） */
     isGroupHeader: Boolean = false,
+    /** v0.4.13：菜单图标 */
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    /** v0.4.13：副标题（解释性入口，如「打Call」的活动帖说明） */
+    subtitle: String? = null,
     onClick: () -> Unit,
 ) {
     // v0.3.7 修订：尺寸对齐上一版 NavigationDrawerItem（56dp 高、胶囊形、左右各约 12dp 留白），
     // 只把「选中高亮」换成液态玻璃渐变，不再额外收窄每一行的宽度
     // v0.4.7：按抽屉宽度做等比缩放（以 246dp 设计宽度为基准），各机型视觉一致
     val drawerScale = ((androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * 0.6f) / 246f).coerceIn(0.85f, 1.2f)
-    val shape = RoundedCornerShape(28.dp)
+    // v0.4.13：行距收紧一点、选中胶囊略小
+    val shape = RoundedCornerShape(24.dp)
     val selectedFraction by animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
         animationSpec = tween(durationMillis = 200),
@@ -150,8 +155,8 @@ internal fun DrawerItem(
     Box(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = (12.dp * drawerScale), vertical = 2.dp)
-            .height((if (secondary) 40f else 56f).dp * drawerScale)
+            .padding(horizontal = (12.dp * drawerScale), vertical = 1.dp)
+            .height((if (secondary) 38f else 52f).dp * drawerScale)
                 .then(modifier)
                 .then(
                     if (onLongClick == null) Modifier.clickable(onClick = onClick)
@@ -182,32 +187,62 @@ internal fun DrawerItem(
                     ),
             )
         }
-        Text(
-            text = label,
-            // 三级条目更小更淡；二级条目保持 labelLarge 半粗
-            style = when {
-                secondary -> MaterialTheme.typography.bodyMedium
-                isGroupHeader -> MaterialTheme.typography.bodyLarge
-                else -> MaterialTheme.typography.labelLarge
-            },
-            // v0.4.7：菜单文字整体加粗（未选中 SemiBold）更醒目
-            fontWeight = when {
-                selected -> FontWeight.Bold
-                secondary -> FontWeight.Normal
-                else -> FontWeight.Bold
-            },
-            color = when {
-                selected -> MaterialTheme.colorScheme.primary
-                secondary -> MaterialTheme.colorScheme.onSurface
-                else -> MaterialTheme.colorScheme.onSurface
-            },
-            modifier = Modifier
-                .align(Alignment.CenterStart)
+        androidx.compose.foundation.layout.Row(
+            Modifier
+                .fillMaxSize()
                 .padding(
                     start = ((if (secondary) 38 else 16).dp * drawerScale),
-                    end = (16.dp * drawerScale),
+                    end = (12.dp * drawerScale),
                 ),
-        )
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            icon?.let {
+                androidx.compose.material3.Icon(
+                    it,
+                    contentDescription = null,
+                    tint = when {
+                        selected -> MaterialTheme.colorScheme.primary
+                        secondary -> MaterialTheme.colorScheme.onSurfaceVariant
+                        else -> MaterialTheme.colorScheme.onSurface
+                    },
+                    modifier = Modifier.size((if (secondary) 18 else 20).dp),
+                )
+                androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
+            }
+            androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    // 三级条目更小更淡；二级条目保持 labelLarge 半粗
+                    style = when {
+                        secondary -> MaterialTheme.typography.bodyMedium
+                        isGroupHeader -> MaterialTheme.typography.bodyLarge
+                        else -> MaterialTheme.typography.labelLarge
+                    },
+                    // v0.4.7：菜单文字整体加粗（未选中 SemiBold）更醒目
+                    fontWeight = when {
+                        selected -> FontWeight.Bold
+                        secondary -> FontWeight.Normal
+                        else -> FontWeight.Bold
+                    },
+                    color = when {
+                        selected -> MaterialTheme.colorScheme.primary
+                        secondary -> MaterialTheme.colorScheme.onSurface
+                        else -> MaterialTheme.colorScheme.onSurface
+                    },
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+                subtitle?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
     }
 }
 
