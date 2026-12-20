@@ -344,6 +344,12 @@ fun FavoritesScreen(
 /// 消息页上次打开的页签（进程内保持，v0.3.7）
 private var noticeTabIndex = 0
 
+// v0.4.11：私信列表分页缓存（进程内保持）——切走再回来不丢已加载的后续页与滚动位置
+private var pmCacheItems: List<PersonalClient.PmItem> = emptyList()
+private var pmCachePage = 1
+private var pmCacheHasMore = true
+private var pmCacheLoaded = false
+
 /** 消息中心（v0.3.4）：提醒 + 私信两个页签；进入即标记已读（清顶部提示） */
 @Composable
 fun NoticesScreen(
@@ -357,11 +363,22 @@ fun NoticesScreen(
     // v0.3.7：记住上次页签 —— 从私信会话返回时不再跳回「提醒」
     var tab by remember { mutableStateOf(noticeTabIndex) } // 0 = 提醒，1 = 私信
     var noticeState by remember { mutableStateOf<PState<PersonalClient.NoticeItem>>(PState.Loading) }
-    var pmState by remember { mutableStateOf<PState<PersonalClient.PmItem>>(PState.Loading) }
+    var pmState by remember {
+        mutableStateOf<PState<PersonalClient.PmItem>>(
+            if (pmCacheLoaded) PState.Content(pmCacheItems) else PState.Loading,
+        )
+    }
+    // v0.4.11：提醒 / 私信各自的滚动状态（跨页面保持滚动位置）
+    val noticeListState = remember { cn.mce.starlight.core.ListStateCache.get("notices") }
+    val pmListState = remember { cn.mce.starlight.core.ListStateCache.get("pm_list") }
     // v0.4.8：提醒分类（全部 / 系统 / 帖子 / 用户 / 应用）+ 好友请求处理中标记
     var noticeView by remember { mutableStateOf<String?>(null) }
     var friendHandlingUrl by remember { mutableStateOf<String?>(null) }
     val friendCtx = androidx.compose.ui.platform.LocalContext.current
+    // v0.4.7：私信列表分页（加载更多；v0.4.11 从进程缓存恢复）
+    var pmPage by remember { mutableStateOf(pmCachePage) }
+    var pmLoadingMore by remember { mutableStateOf(false) }
+    var pmHasMore by remember { mutableStateOf(pmCacheHasMore) }
 
     suspend fun loadNotices() {
         // v0.3.10：消息提醒逐页拉取合并（每次 30 条）—— 旧实现只看第 1 页，
@@ -393,17 +410,15 @@ fun NoticesScreen(
                 // v0.4.1：列表先套本地已读账本，已读会话不再显示红点/角标
                 val overlaid = cn.mce.starlight.core.PmReadStore.overlay(it)
                 pmState = PState.Content(overlaid)
+                // v0.4.11：重拉第一页后分页游标复位
+                pmPage = 1
+                pmHasMore = it.isNotEmpty()
                 // v0.3.7：列表就是未读真源 —— 拉到什么就写回 MessageCenter，
                 // 页签角标与列表行不再出现「列表读完了、角标还挂着 (2)」的错位
                 MessageCenter.applyPmItems(overlaid)
             }
             .onFailure { pmState = PState.Error(cn.mce.starlight.core.UiError.friendly(it)) }
     }
-
-    // v0.4.7：私信列表分页（加载更多）
-    var pmPage by remember { mutableStateOf(1) }
-    var pmLoadingMore by remember { mutableStateOf(false) }
-    var pmHasMore by remember { mutableStateOf(true) }
 
     suspend fun loadMorePm() {
         pmLoadingMore = true
@@ -428,8 +443,21 @@ fun NoticesScreen(
 
     LaunchedEffect(Unit) {
         loadNotices()
-        loadPm()
+        // v0.4.11：私信列表有缓存且停在较深位置时直接复用，不再重拉第 1 页（在顶部则照常刷新）
+        if (!pmCacheLoaded || pmListState.firstVisibleItemIndex <= 1) {
+            loadPm()
+        }
         MessageCenter.markAllSeen()
+    }
+
+    // v0.4.11：把私信分页写回进程缓存（用 key 读取状态，分页/已读变化时一定会触发）
+    LaunchedEffect(pmState, pmPage, pmHasMore) {
+        (pmState as? PState.Content)?.let { s ->
+            pmCacheItems = s.items
+            pmCacheLoaded = true
+        }
+        pmCachePage = pmPage
+        pmCacheHasMore = pmHasMore
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -491,7 +519,7 @@ fun NoticesScreen(
                     is PState.Error -> ErrorBlock(s.message) { scope.launch { noticeState = PState.Loading; loadNotices() } }
                     is PState.Content -> LazyColumn(
                         // v0.4.11：进入帖子/用户再回来保持滚动位置
-                        state = remember { cn.mce.starlight.core.ListStateCache.get("notices") },
+                        state = noticeListState,
                         contentPadding = PaddingValues(top = 8.dp, bottom = 100.dp),
                     ) {
                         if (s.items.isEmpty()) { item { EmptyHint("暂无提醒") } }
@@ -522,7 +550,7 @@ fun NoticesScreen(
                     is PState.Error -> ErrorBlock(s.message) { scope.launch { pmState = PState.Loading; loadPm() } }
                     is PState.Content -> LazyColumn(
                         // v0.4.11：进入私信再回来保持滚动位置
-                        state = remember { cn.mce.starlight.core.ListStateCache.get("pm_list") },
+                        state = pmListState,
                         contentPadding = PaddingValues(top = 8.dp, bottom = 100.dp),
                     ) {
                         if (s.items.isEmpty()) { item { EmptyHint("暂无私信") } }

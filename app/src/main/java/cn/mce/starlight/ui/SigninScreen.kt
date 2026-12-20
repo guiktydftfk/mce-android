@@ -55,6 +55,45 @@ import kotlinx.coroutines.launch
  *  - 现在整页只有**一个 LazyColumn**（统计卡 / 签到 / 榜单同一滚动容器），
  *    排行榜按论坛真实分页（每页 200 条）触底自动加载，直到没有下一页。
  */
+/**
+ * v0.4.11：签到页榜单分页缓存（进程内，按榜单 + reloadKey 失效）。
+ * 切到别的页面再回来时保留已加载的榜单分页与滚动位置，不再只重拉第一页。
+ */
+private object SigninPageCache {
+    data class Entry(
+        val reloadKey: Int,
+        val data: SigninClient.State?,
+        val ranks: List<SigninClient.RankEntry>,
+        val page: Int,
+        val hasMore: Boolean,
+    )
+
+    private val map = HashMap<String, Entry>()
+
+    @Synchronized
+    fun get(rankType: String, reloadKey: Int): Entry? =
+        map[rankType]?.takeIf { it.reloadKey == reloadKey }
+
+    @Synchronized
+    fun put(
+        rankType: String,
+        reloadKey: Int,
+        data: SigninClient.State?,
+        ranks: List<SigninClient.RankEntry>,
+        page: Int,
+        hasMore: Boolean,
+    ) {
+        if (ranks.isEmpty()) return
+        map[rankType] = Entry(reloadKey, data, ranks, page, hasMore)
+    }
+
+    /** v0.4.11：开始重新加载时先丢弃旧缓存，避免中途离开后返回一直用旧数据 */
+    @Synchronized
+    fun invalidate(rankType: String) {
+        map.remove(rankType)
+    }
+}
+
 @Composable
 @androidx.annotation.OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 fun SigninScreen(
@@ -64,18 +103,26 @@ fun SigninScreen(
 ) {
     val scope = rememberCoroutineScope()
 
-    var loading by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var data by remember { mutableStateOf<SigninClient.State?>(null) }
-    var ranks by remember { mutableStateOf(emptyList<SigninClient.RankEntry>()) }
-    var hasMore by remember { mutableStateOf(false) }
-    var page by remember { mutableIntStateOf(1) }
+    // v0.4.11：当前榜单页签 + 已加载分页跨页面保持
+    var rankType by remember { mutableStateOf(cn.mce.starlight.core.UiMemory.getString("signin_rank_type", "today")) }
+    LaunchedEffect(rankType) { cn.mce.starlight.core.UiMemory.putString("signin_rank_type", rankType) }
+    val cachedSignin = remember(rankType, reloadKey) {
+        SigninPageCache.get(rankType, reloadKey)?.takeIf { it.ranks.isNotEmpty() }
+    }
+    var loading by remember(rankType, reloadKey) { mutableStateOf(cachedSignin == null) }
+    var error by remember(rankType, reloadKey) { mutableStateOf<String?>(null) }
+    var data by remember(rankType, reloadKey) { mutableStateOf(cachedSignin?.data) }
+    var ranks by remember(rankType, reloadKey) { mutableStateOf(cachedSignin?.ranks ?: emptyList()) }
+    var hasMore by remember(rankType, reloadKey) { mutableStateOf(cachedSignin?.hasMore ?: false) }
+    var page by remember(rankType, reloadKey) { mutableIntStateOf(cachedSignin?.page ?: 1) }
     var loadingMore by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    var rankType by remember { mutableStateOf(cn.mce.starlight.core.UiMemory.getString("signin_rank_type", "today")) }
-    // v0.4.11：页签选择与滚动位置跨页面保持
-    LaunchedEffect(rankType) { cn.mce.starlight.core.UiMemory.putString("signin_rank_type", rankType) }
+
+    // v0.4.11：状态变化写回进程缓存（用 key 读取状态，加载更多后一定会触发）
+    LaunchedEffect(rankType, reloadKey, data, ranks, page, hasMore) {
+        SigninPageCache.put(rankType, reloadKey, data, ranks, page, hasMore)
+    }
 
     // 换榜单时给列表一个全新的 state，天然回到顶部
     // （不要在列表还没布局时调用 scrollToItem —— 那会永久挂起，表现为一直转圈）
@@ -85,6 +132,7 @@ fun SigninScreen(
     }
 
     suspend fun load() {
+        SigninPageCache.invalidate(rankType)
         loading = true
         message = null
         if (data == null) error = null
@@ -126,7 +174,8 @@ fun SigninScreen(
     }
 
     LaunchedEffect(reloadKey, rankType) {
-        load()
+        // v0.4.11：命中缓存则直接复用（保留已加载分页），否则重拉
+        if (cachedSignin == null) load()
     }
 
     // 触底自动加载下一页（"加载更多"按钮也在，作为手动兜底）

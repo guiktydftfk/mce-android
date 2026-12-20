@@ -122,10 +122,19 @@ fun ThreadDetailScreen(
         )
     }
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    var opOnly by remember { mutableStateOf(false) }
+    // v0.4.11：页内筛选（只看楼主 / 倒序 / 只看某作者）跨页面保持——从用户主页等子页返回不丢
+    var opOnly by remember(tid) { mutableStateOf(cn.mce.starlight.core.UiMemory.getInt("thread_op_$tid", 0) == 1) }
     // v0.4.8：倒序浏览 / 只看某作者
-    var reverseOrder by remember { mutableStateOf(false) }
-    var onlyAuthor by remember { mutableStateOf<String?>(null) }
+    var reverseOrder by remember(tid) { mutableStateOf(cn.mce.starlight.core.UiMemory.getInt("thread_rev_$tid", 0) == 1) }
+    var onlyAuthor by remember(tid) {
+        mutableStateOf(cn.mce.starlight.core.UiMemory.getString("thread_author_$tid", "").ifBlank { null })
+    }
+    // v0.4.11：页内筛选变化写回进程记忆（用 key 读取状态，确保父级一定会重组并触发）
+    LaunchedEffect(opOnly, reverseOrder, onlyAuthor) {
+        cn.mce.starlight.core.UiMemory.putInt("thread_op_$tid", if (opOnly) 1 else 0)
+        cn.mce.starlight.core.UiMemory.putInt("thread_rev_$tid", if (reverseOrder) 1 else 0)
+        cn.mce.starlight.core.UiMemory.putString("thread_author_$tid", onlyAuthor.orEmpty())
+    }
     var showJump by remember { mutableStateOf(false) }
     // v0.4.8：帖子目录（楼层大纲）
     var showToc by remember { mutableStateOf(false) }
