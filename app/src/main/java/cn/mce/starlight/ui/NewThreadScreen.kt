@@ -42,7 +42,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
@@ -211,8 +210,6 @@ fun NewThreadScreen(
     var showExitConfirm by remember { mutableStateOf(false) }
     // v0.4.0：独立的发帖预览页（非实时）
     var showPreview by remember { mutableStateOf(false) }
-    // v0.4.8：新版发帖页——发布设置默认折叠（板块/分类等）
-    var showPublishSettings by remember { mutableStateOf(false) }
     // v0.4.8：底部「更多工具」展开状态
     var showMoreTools by remember { mutableStateOf(false) }
     // v0.4.0：选区跟踪（工具栏/弹窗失焦后仍能作用于原选区）+ 视频插入
@@ -748,7 +745,7 @@ fun NewThreadScreen(
             .verticalScroll(pageScroll)
             .padding(top = clampTopInset(topInset) + 64.dp, start = 14.dp, end = 14.dp, bottom = 210.dp),
     ) {
-        // v0.4.10（A5/A6）：页签和「草稿/发布设置」都从正文区挪走——草稿/设置进顶栏图标，投票降级为正文里的组件
+        // v0.4.10（A5/A6）：页签和「草稿/发布设置」都从正文区挪走——草稿进顶栏，投票降级为正文里的组件；v0.4.11 齿轮移除、板块直接显示
 
         // v0.4.10：自动恢复了草稿的提示（可一键新建空白，同时删除这份草稿）
         if (!isOnline) {
@@ -806,8 +803,7 @@ fun NewThreadScreen(
             }
         }
 
-        // v0.4.8：板块 / 主题分类收进「发布设置」
-        if (showPublishSettings) {
+        // v0.4.11：板块选择直接显示在正文顶部（原「发布设置」折叠入口已移除）
         // board selector
         ExposedDropdownMenuBox(expanded = boardExpanded, onExpandedChange = { boardExpanded = !boardExpanded }) {
             OutlinedTextField(
@@ -855,7 +851,7 @@ fun NewThreadScreen(
             Text("正在加载表单…", style = MaterialTheme.typography.bodySmall)
         }
 
-        }
+        Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = subject,
             // v0.4.8：标题按 Discuz 上限 80 字截断，并显示字数
@@ -1553,7 +1549,7 @@ fun NewThreadScreen(
         }
     }
 
-    // v0.4.10（A5）：草稿 / 发布设置上移顶栏，页面只做输入
+    // v0.4.10（A5）：草稿上移顶栏；v0.4.11 移除右上角齿轮，板块选择直接显示在正文顶部
     ImmersiveTopBar(
         title = "发帖",
         onMenu = onMenu,
@@ -1562,16 +1558,6 @@ fun NewThreadScreen(
                 Icon(
                     Icons.Filled.Check,
                     contentDescription = if (draftId != null) "更新草稿" else "存草稿",
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-            }
-            IconButton(onClick = {
-                showPublishSettings = !showPublishSettings
-                if (showPublishSettings) scope.launch { runCatching { pageScroll.animateScrollTo(0) } }
-            }) {
-                Icon(
-                    Icons.Filled.Settings,
-                    contentDescription = if (showPublishSettings) "收起发布设置" else "发布设置",
                     tint = MaterialTheme.colorScheme.primary,
                 )
             }

@@ -32,7 +32,7 @@ fun ImmersiveTopBar(
     onMenu: (() -> Unit)? = null,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
-    // v0.4.10：顶栏右侧自定义动作槽（发帖页的「存草稿 / 发布设置」图标按钮）
+    // v0.4.10：顶栏右侧自定义动作槽（发帖页的「存草稿」图标按钮）
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val surface = MaterialTheme.colorScheme.surface
