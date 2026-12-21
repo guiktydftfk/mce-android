@@ -87,10 +87,25 @@ object SessionStore {
         username = null
         avatarUrl = null
         uid = null
-        // v0.3.10：退出登录清掉首页缓存，避免下个账号看到上个账号的列表
+        clearAccountCaches()
+    }
+
+    /**
+     * v0.4.22：清空账号相关缓存与上传令牌，但不改变登录状态。
+     * 登录成功、退出登录、会话过期（被踢/游客页）三条路径共用，避免旧账号数据串到新账号。
+     */
+    fun clearAccountCaches() {
         FeedCache.clear()
-        // v0.4.6：退出登录同时清理帖子离线缓存（避免下个账号看到上个账号的帖子内容）
         ThreadHtmlCache.clear()
+        cn.mce.starlight.data.PostActions.clearUploadAuthCache()
+        cn.mce.starlight.data.ThumbCache.clear()
+        cn.mce.starlight.data.ThreadImageCache.clear()
+        cn.mce.starlight.data.FormhashStore.invalidate()
+        ThreadProgressCache.clear()
+        FavState.clear()
+        FavUpdateStore.clear()
+        MessageCenter.reset()
+        PmReadStore.clear()
     }
 
     private fun hasLogoutEvidence(html: String): Boolean =

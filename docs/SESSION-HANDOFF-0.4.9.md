@@ -116,6 +116,25 @@
 - 真机验证：首页实底/footer 图标与占位；帖子中性底+全宽图+新版操作行+更多菜单+统计行；打赏明细弹窗；楼层「···」弹楼层操作；操作行「回复」聚焦输入框并弹键盘；图片查看器「图片操作」菜单；发帖页 1 字草稿不弹恢复、10 字草稿重进弹窗且「继续编辑」可恢复、「直接退出」可丢弃
 - 单测 216 通过；本轮未跑冒烟
 
+## 2026-12-21 · P0 加固第一批：上传会话隔离 + 上传结果对象化 + 更新包签名校验（未发布）
+- **账号缓存隔离**
+  - `PostActions.uploadAuthCache` 改为 `ConcurrentHashMap` + `UploadAuth(uid, hash, fetchedAt)`，10 分钟 TTL；只有当前 `SessionStore.uid` 与缓存 uid 一致时才复用（uid 为空则重新抓表单页）
+  - 登录成功、退出、会话过期（`SessionStore.clearLocal`）统一清理上传令牌、ThreadImageCache、ThumbCache、ThreadProgressCache、ThreadHtmlCache、FeedCache、FormhashStore、FavState、FavUpdateStore、PmReadStore、MessageCenter 基线；清理入口统一收敛到 `SessionStore.clearAccountCaches()`
+  - 退出时先尝试服务端退出；网络失败也继续清本地 cookies/caches（不再因为 runCatching 把本地清理一起跳过）
+- **去掉上传全局错误状态**
+  - 新增 `PostActions.UploadResult(aid, error, code, bytes)`；`uploadImage` / `uploadImageSmart` 返回结果对象，删除 `lastUploadError`、`lastUploadErrorCode`
+  - 发帖九宫格、回帖多选、自定义表情全部改读结果对象；失败提示按本次调用显示，不再残留上次错误
+  - 自定义表情按文件头嗅探真实 MIME（PNG/JPEG/GIF/WebP/BMP），再按真实后缀命名上传文件；扩展名不对（例如历史上统一存成 .png 的 JPEG/GIF）时以内容为准，GIF 不再被标成 JPEG
+  - 上传接口新增可选 `contentType`（默认 image/jpeg，普通图片链路不变）
+  - 发帖/回帖/表情上传的 CancellationException 均重新抛出，不再被 runCatching 吞掉
+- **更新包签名校验**
+  - 新增 `ApkSignatureVerifier`：在 SHA-256 校验后，比较下载 APK 与已安装应用的包名和签名证书（SHA-256）；不一致则删除安装包并提示「更新包签名校验失败」；API<28 回退 GET_SIGNATURES
+  - **尚未完成**：release 仍使用仓库内 debug keystore，更新清单仍未签名。切换私有 release keystore 会让现有用户无法覆盖升级（需重新分发/换包），属于发布决策，未擅自修改；等确认后再做密钥轮换 + version.json 签名方案
+- 单测：`UploadErrorTest` 增加 MIME/文件头嗅探 2 项 → **245 测试通过**
+- 真机验证（最终 release 安装后）：冷启动正常；发帖页选 1 张图上传成功，提示「已插入 1 张图片（光标处）」，随后丢弃草稿未发帖（新增 1 个未使用附件）
+- 备注：发帖页上传走 `UploadResult` 新路径；登录/退出清理路径、APK 签名不一致拒绝路径尚无安全的真机触发场景，已由代码审查 + 编译 + 245 项单测覆盖
+- 未单独点验：APK 签名不一致拒绝路径、登录/退出缓存清理路径（无现成可安全触发的测试场景，已由代码审查 + 编译单测覆盖）
+
 ## 2026-12-21 · 「我的回复」按最新回复排序 + 下拉刷新（未发布）
 - 用户反馈：「我的回复」数据更新不及时
 - 实测抓到的论坛移动端页面（`li.home_thread_reply`，同主题多条回复合并在一个条目里）：

@@ -40,4 +40,25 @@ class UploadErrorTest {
     fun nonDiscuzResponseReturnsNull() {
         assertNull(PostActions.friendlyUploadError("<html>login</html>"))
     }
+
+    @Test
+    fun mimeTypeMatchesFileExtension() {
+        assertEquals("image/png", PostActions.mimeTypeForFilename("emoji_a.PNG"))
+        assertEquals("image/gif", PostActions.mimeTypeForFilename("emoji_a.gif"))
+        assertEquals("image/webp", PostActions.mimeTypeForFilename("emoji_a.webp"))
+        assertEquals("image/jpeg", PostActions.mimeTypeForFilename("emoji_a.jpg"))
+        assertEquals("image/jpeg", PostActions.mimeTypeForFilename("without_extension"))
+    }
+
+    @Test
+    fun mimeTypeSniffsBytesWhenExtensionIsWrong() {
+        val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0)
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        val gif = "GIF89a\u0000\u0000\u0000".toByteArray()
+        assertEquals("image/png", PostActions.mimeTypeForBytes(png, "e_1.png"))
+        assertEquals("image/jpeg", PostActions.mimeTypeForBytes(jpeg, "e_1.png"))
+        assertEquals("image/gif", PostActions.mimeTypeForBytes(gif, "e_1.png"))
+        assertEquals("png", PostActions.extensionForMime("image/png"))
+        assertEquals("jpg", PostActions.extensionForMime("image/jpeg"))
+    }
 }

@@ -50,6 +50,13 @@ object ThumbCache {
         return lru
     }
 
+    /** 登录/退出时清理磁盘缩略图缓存，避免换号后残留旧账号的附件地址 */
+    @Synchronized
+    fun clear() {
+        map?.clear()
+        prefs?.edit()?.remove(KEY)?.apply()
+    }
+
     private fun persist(m: LinkedHashMap<Int, String>) {
         val sb = StringBuilder()
         m.entries.forEach { sb.append(it.key).append('|').append(it.value).append('\n') }

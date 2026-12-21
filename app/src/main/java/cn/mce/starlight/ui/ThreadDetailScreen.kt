@@ -539,8 +539,9 @@ fun ThreadDetailScreen(
         scope.launch {
             uploadingImage = true
             var failed = 0
+            var lastErr: String? = null
             uris.forEach { uri ->
-                val result = runCatching {
+                val result = try {
                     // v0.4.20：多选后逐张统一压缩；服务器提示过大/分辨率过高时自动降档重试
                     PostActions.uploadImageSmart(
                         context = pickContext,
@@ -549,19 +550,25 @@ fun ThreadDetailScreen(
                         uri = uri,
                         namePrefix = "reply",
                     )
-                }.getOrNull()
-                if (result != null) {
-                    replyImages.add(uri to result.first)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    PostActions.UploadResult(null, "图片上传失败：" + (e.message ?: "未知错误"))
+                }
+                val aid = result.aid
+                if (result.ok && aid != null) {
+                    replyImages.add(uri to aid)
                 } else {
                     failed++
+                    lastErr = result.error ?: "未知原因"
                 }
             }
             uploadingImage = false
             val uploadedNow = uris.size - failed
-            val lastErr = PostActions.lastUploadError?.take(80)?.replace("\n", " ")
+            val lastErrText = lastErr?.take(80)?.replace("\n", " ")
             toast = when {
-                replyImages.isEmpty() -> "图片上传失败：" + (lastErr ?: "未知原因")
-                failed > 0 -> "本次上传 $uploadedNow 张，$failed 张失败：" + (lastErr ?: "未知原因")
+                replyImages.isEmpty() -> "图片上传失败：" + (lastErrText ?: "未知原因")
+                failed > 0 -> "本次上传 $uploadedNow 张，$failed 张失败：" + (lastErrText ?: "未知原因")
                 else -> "已上传 ${replyImages.size} 张图片"
             }
         }
@@ -1416,16 +1423,30 @@ fun ThreadDetailScreen(
                 } else {
                     scope.launch {
                         uploadingImage = true
-                        runCatching {
-                            val aid = PostActions.uploadImage(uploadFid2, tid, file.readBytes(), "emoji_" + file.name)
-                            if (aid != null) {
+                        try {
+                            val bytes = file.readBytes()
+                            val mime = PostActions.mimeTypeForBytes(bytes, file.name)
+                            val result = PostActions.uploadImage(
+                                uploadFid2,
+                                tid,
+                                bytes,
+                                "emoji_${System.currentTimeMillis()}.${PostActions.extensionForMime(mime)}",
+                                contentType = mime,
+                            )
+                            val aid = result.aid
+                            if (result.ok && aid != null) {
                                 replyImages.add(android.net.Uri.fromFile(file) to aid)
                                 toast = "表情已加入回复"
                             } else {
-                                toast = "表情上传失败：" + (PostActions.lastUploadError?.take(60) ?: "未知原因")
+                                toast = "表情上传失败：" + (result.error?.take(60) ?: "未知原因")
                             }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            toast = "表情上传失败：" + (e.message?.take(60) ?: "未知错误")
+                        } finally {
+                            uploadingImage = false
                         }
-                        uploadingImage = false
                     }
                 }
             },

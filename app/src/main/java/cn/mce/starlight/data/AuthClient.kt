@@ -1,5 +1,6 @@
-﻿package cn.mce.starlight.data
+package cn.mce.starlight.data
 
+import cn.mce.starlight.core.SessionStore
 import cn.mce.starlight.core.WebCookies
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -76,10 +77,8 @@ object AuthClient {
             val ok = check != null && (check.contains("action=logout") || check.contains("action=logout"))
 
             if (ok) {
-                // 登录成功后旧会话的缩略图 URL/负缓存都不可信（负缓存里可能是游客期抓不到的图）
-                ThreadImageCache.clear()
-                // formhash 跟会话绑定：换账号后必须重新取
-                FormhashStore.invalidate()
+                // 登录成功后清掉上一账号/游客期的缓存、缩略图、表单令牌与上传令牌
+                SessionStore.clearAccountCaches()
                 Result.Success
             } else {
                 val msg = extractError(response)
@@ -89,15 +88,21 @@ object AuthClient {
 
     /** 原生退出登录 */
     suspend fun logout(): Boolean = withContext(Dispatchers.IO) {
-        runCatching {
+        // 先尽量通知服务端退出；即使网络失败也继续清本地会话，避免旧令牌/缓存残留到下一个账号
+        try {
             val forumHtml = GenericPageClient.get("$BASE/forum.php")
             val formhash = Net.formhashOf(forumHtml).orEmpty()
             if (formhash.isNotEmpty()) {
                 GenericPageClient.get("$BASE/member.php?mod=logging&action=logout&formhash=$formhash")
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // 离线/弱网也要能本地退出
+        }
+        runCatching {
             cn.mce.starlight.core.WebCookies.clear()
-            ThreadImageCache.clear()
-            FormhashStore.invalidate()
+            SessionStore.clearAccountCaches()
             true
         }.getOrDefault(false)
     }

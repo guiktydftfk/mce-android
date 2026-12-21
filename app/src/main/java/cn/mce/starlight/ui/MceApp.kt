@@ -329,6 +329,15 @@ fun MceApp() {
                         return@launch
                     }
                 }
+                // v0.4.22：再校验 APK 签名证书必须与当前应用一致；即使清单/镜像被替换，
+                // 也不能把其他签名的安装包交给系统安装器。
+                if (!cn.mce.starlight.core.ApkSignatureVerifier.isSameSignerAsInstalled(context, file)) {
+                    runCatching { file.delete() }
+                    updateDownloading = false
+                    updateError = "更新包签名校验失败（与当前应用签名不一致），已删除，请重试"
+                    updateRelease = release
+                    return@launch
+                }
                 updateRelease = null
                 // v0.4.8：vivo/iQOO 的 Super Care 会校验“应用注册”，未注册应用安装时被拦。
                 // 先确保「安装未知应用」权限，并提前提示点「authorize its installation」授权安装。

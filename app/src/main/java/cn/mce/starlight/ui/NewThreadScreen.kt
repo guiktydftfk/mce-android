@@ -360,7 +360,7 @@ fun NewThreadScreen(
         updateImage(item.key) { it.copy(uploading = true, failed = false, error = null, progress = 0) }
         // v0.4.20：统一压缩且服务器提示过大/分辨率过高时自动降档重试
         // （旧实现 ≤512KB 直接传原图，小体积高分辨率图片会被论坛拒绝）
-        val result = runCatching {
+        val result = try {
             PostActions.uploadImageSmart(
                 context = context,
                 fid = fid,
@@ -371,14 +371,19 @@ fun NewThreadScreen(
                     scope.launch { updateImage(item.key) { it.copy(progress = p) } }
                 },
             )
-        }.getOrNull()
-        if (result == null) {
-            val err = PostActions.lastUploadError?.take(120) ?: "图片上传失败"
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            PostActions.UploadResult(null, "图片上传失败：" + (e.message ?: "未知错误"))
+        }
+        val aid = result.aid
+        val bytes = result.bytes
+        if (!result.ok || aid == null || bytes == null) {
+            val err = result.error?.take(120) ?: "图片上传失败"
             updateImage(item.key) { it.copy(uploading = false, failed = true, error = err) }
             DiagStats.recordCompose("img_upload_fail")
             return false
         }
-        val (aid, bytes) = result
         // 本地留一份压缩后的图片：草稿恢复/预览用（来源 Uri 的临时授权重启后失效）
         val localFile = java.io.File(java.io.File(context.filesDir, "draft_images").apply { mkdirs() }, "img_${item.key}.jpg")
         val savedLocal = runCatching { localFile.outputStream().use { it.write(bytes) }; true }.getOrDefault(false)

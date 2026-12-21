@@ -12,4 +12,9 @@ object FavState {
     fun set(tid: Int, favorited: Boolean) { overrides[tid] = favorited }
 
     fun get(tid: Int): Boolean? = overrides[tid]
+
+    /** v0.4.22：切换账号时清空内存里的收藏覆盖状态 */
+    fun clear() {
+        overrides.clear()
+    }
 }

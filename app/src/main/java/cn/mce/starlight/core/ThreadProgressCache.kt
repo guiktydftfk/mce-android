@@ -13,13 +13,21 @@ object ThreadProgressCache {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Entry>?): Boolean = size > 5
     }
 
+    @Synchronized
     fun get(tid: Int): Entry? {
         val e = map[tid] ?: return null
         if (System.currentTimeMillis() - e.at > 15 * 60_000L) { map.remove(tid); return null }
         return e
     }
 
+    @Synchronized
     fun put(tid: Int, detail: ThreadDetail, page: Int, scrollIndex: Int) {
         map[tid] = Entry(detail, page, scrollIndex, System.currentTimeMillis())
+    }
+
+    /** 登录/退出时清理，避免把上一个账号读过的帖子带给新账号 */
+    @Synchronized
+    fun clear() {
+        map.clear()
     }
 }

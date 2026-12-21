@@ -2,8 +2,10 @@ package cn.mce.starlight.data
 
 import android.content.Context
 import android.net.Uri
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import org.jsoup.Jsoup
 import java.io.DataOutputStream
 import java.net.HttpURLConnection
@@ -103,17 +105,73 @@ object PostActions {
             }.getOrNull()
         }
 
-    /** 最近一次上传失败时服务端返回的原文（用于排查/提示） */
-    var lastUploadError: String? = null
+    /** v0.4.22：一次上传的结果。成功带 aid（原图/表情）与 bytes（压缩上传时）；失败带原因和服务端状态码 */
+    data class UploadResult(
+        val aid: String?,
+        val error: String? = null,
+        val code: Int? = null,
+        val bytes: ByteArray? = null,
+    ) {
+        val ok: Boolean get() = aid != null
+    }
 
-    /** v0.4.20：最近一次上传失败对应的 DISCUZUPLOAD 状态码（2/3/5/11 过大、13 分辨率过高、6 数量上限…） */
-    var lastUploadErrorCode: Int? = null
-
-    /** 上传令牌缓存：key = tid（回帖）或 -fid（发帖） */
-    private val uploadAuthCache = mutableMapOf<Int, Pair<String, String>>()
+    /** 上传令牌缓存：key = tid（回帖）或 -fid（发帖）；带 TTL + uid 校验，登录/退出时清空 */
+    private data class UploadAuth(val uid: String, val hash: String, val fetchedAt: Long)
+    private const val UPLOAD_AUTH_TTL_MS = 10 * 60_000L
+    private val uploadAuthCache = ConcurrentHashMap<Int, UploadAuth>()
     private val uploadHashRegex = Regex("""hash\s*:\s*"([a-fA-F0-9]{32})"""")
     private val uploadUidRegex = Regex("""uid\s*=\s*'(\d+)'""")
     private val discuzUploadSplit = "|"
+
+    /** 登录/退出时由 AuthClient 调用，避免把上一个账号的上传令牌带到新账号 */
+    fun clearUploadAuthCache() {
+        uploadAuthCache.clear()
+    }
+
+    /** 按文件名后缀选 MIME（自定义表情保留 PNG/GIF 等格式，不再一律 image/jpeg） */
+    fun mimeTypeForFilename(filename: String): String =
+        when (filename.substringAfterLast('.', "").lowercase()) {
+            "png" -> "image/png"
+            "gif" -> "image/gif"
+            "webp" -> "image/webp"
+            "bmp" -> "image/bmp"
+            "heic", "heif" -> "image/heic"
+            else -> "image/jpeg"
+        }
+
+    /**
+     * 按文件头判断图片类型，扩展名不对时以内容为准（自定义表情历史上统一存成 .png，
+     * 但源图可能是 JPEG/GIF）。无法识别时再退回扩展名。
+     */
+    fun mimeTypeForBytes(bytes: ByteArray, filename: String = ""): String {
+        if (bytes.size >= 4) {
+            if (bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() &&
+                bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte()
+            ) return "image/png"
+            if (bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()) return "image/jpeg"
+            if (bytes[0] == 'G'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
+                bytes[2] == 'F'.code.toByte() && bytes[3] == '8'.code.toByte()
+            ) return "image/gif"
+            if (bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
+                bytes[2] == 'F'.code.toByte() && bytes[3] == 'F'.code.toByte() &&
+                bytes.size >= 12 &&
+                bytes[8] == 'W'.code.toByte() && bytes[9] == 'E'.code.toByte() &&
+                bytes[10] == 'B'.code.toByte() && bytes[11] == 'P'.code.toByte()
+            ) return "image/webp"
+            if (bytes[0] == 'B'.code.toByte() && bytes[1] == 'M'.code.toByte()) return "image/bmp"
+        }
+        return mimeTypeForFilename(filename)
+    }
+
+    /** 与 [mimeTypeForFilename] / [mimeTypeForBytes] 对应的上传后缀 */
+    fun extensionForMime(mime: String): String = when (mime) {
+        "image/png" -> "png"
+        "image/gif" -> "gif"
+        "image/webp" -> "webp"
+        "image/bmp" -> "bmp"
+        "image/heic" -> "heic"
+        else -> "jpg"
+    }
 
     /**
      * 取上传鉴权（uid + hash）。
@@ -122,23 +180,38 @@ object PostActions {
      */
     private suspend fun fetchUploadAuth(fid: Int, tid: Int?): Pair<String, String>? = withContext(Dispatchers.IO) {
         val cacheKey = tid ?: -fid
-        uploadAuthCache[cacheKey]?.let { return@withContext it }
+        val currentUid = cn.mce.starlight.core.SessionStore.uid?.toString()
+        uploadAuthCache[cacheKey]?.let { cached ->
+            val fresh = System.currentTimeMillis() - cached.fetchedAt < UPLOAD_AUTH_TTL_MS
+            if (fresh && currentUid != null && cached.uid == currentUid) {
+                return@withContext cached.uid to cached.hash
+            }
+            uploadAuthCache.remove(cacheKey, cached)
+        }
         val pageUrl = if (tid != null) {
             "$BASE/forum.php?mod=post&action=reply&fid=$fid&tid=$tid&mobile=2"
         } else {
             "$BASE/forum.php?mod=post&action=newthread&fid=$fid&mobile=2"
         }
-        val page = runCatching { GenericPageClient.get(pageUrl) }.getOrNull() ?: return@withContext null
+        val page = try {
+            GenericPageClient.get(pageUrl)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        } ?: return@withContext null
         val hash = uploadHashRegex.find(page)?.groupValues?.get(1) ?: return@withContext null
         val uid = uploadUidRegex.find(page)?.groupValues?.get(1)
             ?: cn.mce.starlight.core.SessionStore.uid?.toString()
             ?: return@withContext null
-        (uid to hash).also { uploadAuthCache[cacheKey] = it }
+        uploadAuthCache[cacheKey] = UploadAuth(uid, hash, System.currentTimeMillis())
+        uid to hash
     }
 
     /**
-     * 上传一张图片，返回附件 id（aid）或 null。
+     * 上传一张图片/表情，返回 [UploadResult]（v0.4.22：不再用全局错误状态传递错误）。
      * @param tid 回帖上传时传帖子 id（用于取该帖回帖页的上传令牌）；发新帖传 null
+     * @param contentType multipart 里真实的图片类型；自定义表情的 PNG/GIF 也能按原格式上传
      */
     suspend fun uploadImage(
         fid: Int,
@@ -146,88 +219,93 @@ object PostActions {
         bytes: ByteArray,
         filename: String,
         onProgress: ((Int) -> Unit)? = null,
-    ): String? =
-        withContext(Dispatchers.IO) {
-            lastUploadErrorCode = null
-            runCatching {
-                val auth = fetchUploadAuth(fid, tid)
-                if (auth == null) {
-                    lastUploadError = "无法获取上传令牌（uid/hash）"
-                    return@runCatching null
+        contentType: String = "image/jpeg",
+    ): UploadResult = withContext(Dispatchers.IO) {
+        val outcome = runCatching {
+            val auth = fetchUploadAuth(fid, tid)
+            if (auth == null) {
+                return@runCatching UploadResult(null, "无法获取上传令牌（uid/hash）")
+            }
+            val (uid, hash) = auth
+            val url = "$BASE/misc.php?mod=swfupload&operation=upload&type=image&inajax=yes&infloat=yes&simple=2"
+            val boundary = "----MCEBoundary${System.currentTimeMillis()}"
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 20_000
+                readTimeout = 60_000
+                setRequestProperty("User-Agent", HttpForumRepository.MOBILE_UA)
+                setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+                setRequestProperty("X-Requested-With", "XMLHttpRequest")
+                setRequestProperty(
+                    "Referer",
+                    if (tid != null) "$BASE/forum.php?mod=post&action=reply&fid=$fid&tid=$tid&mobile=2"
+                    else "$BASE/forum.php?mod=post&action=newthread&fid=$fid&mobile=2",
+                )
+                cn.mce.starlight.core.WebCookies.cookieHeader()?.let {
+                    setRequestProperty("Cookie", it)
                 }
-                val (uid, hash) = auth
-                val url = "$BASE/misc.php?mod=swfupload&operation=upload&type=image&inajax=yes&infloat=yes&simple=2"
-                val boundary = "----MCEBoundary${System.currentTimeMillis()}"
-                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    doOutput = true
-                    connectTimeout = 20_000
-                    readTimeout = 60_000
-                    setRequestProperty("User-Agent", HttpForumRepository.MOBILE_UA)
-                    setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
-                    setRequestProperty("X-Requested-With", "XMLHttpRequest")
-                    setRequestProperty(
-                        "Referer",
-                        if (tid != null) "$BASE/forum.php?mod=post&action=reply&fid=$fid&tid=$tid&mobile=2"
-                        else "$BASE/forum.php?mod=post&action=newthread&fid=$fid&mobile=2",
-                    )
-                    cn.mce.starlight.core.WebCookies.cookieHeader()?.let {
-                        setRequestProperty("Cookie", it)
-                    }
-                }
-                DataOutputStream(conn.outputStream).use { out ->
-                    fun write(text: String) = out.write(text.toByteArray(Charsets.UTF_8))
-                    fun field(name: String, value: String) {
-                        write("--$boundary\r\n")
-                        write("Content-Disposition: form-data; name=\"$name\"\r\n\r\n")
-                        write("$value\r\n")
-                    }
-                    field("uid", uid)
-                    field("hash", hash)
+            }
+            DataOutputStream(conn.outputStream).use { out ->
+                fun write(text: String) = out.write(text.toByteArray(Charsets.UTF_8))
+                fun field(name: String, value: String) {
                     write("--$boundary\r\n")
-                    write("Content-Disposition: form-data; name=\"Filedata\"; filename=\"$filename\"\r\n")
-                    write("Content-Type: image/jpeg\r\n\r\n")
-                    // v0.4.9：分块写入并回调进度（0-100）
-                    val total = bytes.size.coerceAtLeast(1)
-                    var sent = 0
-                    var lastPct = -1
-                    while (sent < bytes.size) {
-                        val n = minOf(16 * 1024, bytes.size - sent)
-                        out.write(bytes, sent, n)
-                        sent += n
-                        val pct = (sent * 100 / total).coerceIn(0, 100)
-                        if (pct != lastPct) {
-                            lastPct = pct
-                            onProgress?.invoke(pct)
-                        }
+                    write("Content-Disposition: form-data; name=\"$name\"\r\n\r\n")
+                    write("$value\r\n")
+                }
+                field("uid", uid)
+                field("hash", hash)
+                write("--$boundary\r\n")
+                write("Content-Disposition: form-data; name=\"Filedata\"; filename=\"$filename\"\r\n")
+                write("Content-Type: $contentType\r\n\r\n")
+                // v0.4.9：分块写入并回调进度（0-100）
+                val total = bytes.size.coerceAtLeast(1)
+                var sent = 0
+                var lastPct = -1
+                while (sent < bytes.size) {
+                    val n = minOf(16 * 1024, bytes.size - sent)
+                    out.write(bytes, sent, n)
+                    sent += n
+                    val pct = (sent * 100 / total).coerceIn(0, 100)
+                    if (pct != lastPct) {
+                        lastPct = pct
+                        onProgress?.invoke(pct)
                     }
-                    onProgress?.invoke(100)
-                    write("\r\n--$boundary--\r\n")
-                    out.flush()
                 }
-                val code = runCatching { conn.responseCode }.getOrDefault(-1)
-                val resp = runCatching {
-                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                    stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-                }.getOrElse { "" }
-                conn.disconnect()
-                // 成功回包：DISCUZUPLOAD|1|0|<aid>|...（aid 在第 4 个字段）
-                val aid = if (resp.startsWith("DISCUZUPLOAD")) {
-                    val parts = resp.trim().split(discuzUploadSplit)
-                    if (parts.getOrNull(1) == "1") parts.getOrNull(3)?.takeIf { it.isNotBlank() } else null
-                } else {
-                    aidJsonRegex.find(resp)?.groupValues?.get(1)
-                        ?: aidQueryRegex.find(resp)?.groupValues?.get(1)
-                }
-                if (aid == null) {
-                    lastUploadErrorCode = parseUploadStatus(resp)
-                    lastUploadError = friendlyUploadError(resp) ?: ("HTTP $code " + resp.take(180))
-                    // 令牌可能过期：清缓存，下次重取
-                    uploadAuthCache.remove(tid ?: -fid)
-                }
-                aid
-            }.getOrNull()
+                onProgress?.invoke(100)
+                write("\r\n--$boundary--\r\n")
+                out.flush()
+            }
+            val code = runCatching { conn.responseCode }.getOrDefault(-1)
+            val resp = runCatching {
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            }.getOrElse { "" }
+            conn.disconnect()
+            // 成功回包：DISCUZUPLOAD|1|0|<aid>|...（aid 在第 4 个字段）
+            val aid = if (resp.startsWith("DISCUZUPLOAD")) {
+                val parts = resp.trim().split(discuzUploadSplit)
+                if (parts.getOrNull(1) == "1") parts.getOrNull(3)?.takeIf { it.isNotBlank() } else null
+            } else {
+                aidJsonRegex.find(resp)?.groupValues?.get(1)
+                    ?: aidQueryRegex.find(resp)?.groupValues?.get(1)
+            }
+            if (aid == null) {
+                // 令牌可能过期：清缓存，下次重取
+                uploadAuthCache.remove(tid ?: -fid)
+                UploadResult(
+                    aid = null,
+                    error = friendlyUploadError(resp) ?: ("HTTP $code " + resp.take(180)),
+                    code = parseUploadStatus(resp),
+                )
+            } else {
+                UploadResult(aid)
+            }
         }
+        val failure = outcome.exceptionOrNull()
+        if (failure is CancellationException) throw failure
+        outcome.getOrElse { UploadResult(null, "上传失败：" + (it.message ?: "网络错误")) }
+    }
 
     private fun parseUploadStatus(resp: String): Int? {
         val s = resp.trim()
@@ -237,7 +315,7 @@ object PostActions {
 
     /**
      * v0.4.20：压缩后上传；服务器提示「过大 / 分辨率过高」时自动降档重试。
-     * 返回 aid + 成功那一档的压缩字节；失败时 [lastUploadError] 为最后一次的提示。
+     * v0.4.22：返回 [UploadResult]（成功时带成功那一档的压缩字节），不再使用全局错误状态。
      */
     suspend fun uploadImageSmart(
         context: Context,
@@ -246,27 +324,30 @@ object PostActions {
         uri: Uri,
         namePrefix: String,
         onProgress: ((Int) -> Unit)? = null,
-    ): Pair<String, ByteArray>? = withContext(Dispatchers.IO) {
+    ): UploadResult = withContext(Dispatchers.IO) {
         val tiers = cn.mce.starlight.core.ImageCompressor.UPLOAD_TIERS
+        var lastFailure = UploadResult(null, "图片上传失败")
         for ((index, tier) in tiers.withIndex()) {
             val (maxDim, quality) = tier
-            val bytes = runCatching {
+            val compressed = runCatching {
                 cn.mce.starlight.core.ImageCompressor.compress(context, uri, maxDim, quality)
-            }.getOrNull()
+            }
+            val cancel = compressed.exceptionOrNull()
+            if (cancel is CancellationException) throw cancel
+            val bytes = compressed.getOrNull()
             if (bytes == null || bytes.isEmpty()) {
-                lastUploadError = "图片读取失败（格式不支持或文件损坏）"
-                lastUploadErrorCode = null
-                return@withContext null
+                return@withContext UploadResult(null, "图片读取失败（格式不支持或文件损坏）")
             }
             val name = "${namePrefix}_${System.currentTimeMillis()}.jpg"
-            val aid = uploadImage(fid, tid, bytes, name, onProgress)
-            if (aid != null) return@withContext (aid to bytes)
+            val result = uploadImage(fid, tid, bytes, name, onProgress, "image/jpeg")
+            if (result.ok) return@withContext result.copy(bytes = bytes)
+            lastFailure = result
             // 只有服务端明确说「过大/分辨率过高/不合法」才降档重试
-            if (index == tiers.lastIndex || lastUploadErrorCode !in RETRYABLE_UPLOAD_CODES) {
-                return@withContext null
+            if (index == tiers.lastIndex || result.code !in RETRYABLE_UPLOAD_CODES) {
+                return@withContext result
             }
         }
-        null
+        lastFailure
     }
 
     /** 可通过压缩/降分辨率重试的上传失败状态码 */
