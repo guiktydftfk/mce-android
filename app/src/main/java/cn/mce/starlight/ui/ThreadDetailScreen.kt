@@ -532,28 +532,37 @@ fun ThreadDetailScreen(
     var uploadingImage by remember { mutableStateOf(false) }
     val pickContext = androidx.compose.ui.platform.LocalContext.current
     val pickReplyImages = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.GetMultipleContents(),
+        androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(maxItems = 9),
     ) { uris ->
         if (uris.isNullOrEmpty()) return@rememberLauncherForActivityResult
         val uploadFid = detail?.fid ?: return@rememberLauncherForActivityResult
         scope.launch {
             uploadingImage = true
+            var failed = 0
             uris.forEach { uri ->
-                runCatching {
-                    // v0.4.8：先压缩再上传（最长边 1600 / JPEG 85）
-                    val bytes = cn.mce.starlight.core.ImageCompressor.compress(pickContext, uri)
-                        ?: return@runCatching
-                        ?: return@runCatching
-                    val name = "reply_${System.currentTimeMillis()}.jpg"
-                    val aid = PostActions.uploadImage(uploadFid, tid, bytes, name)
-                    if (aid != null) replyImages.add(uri to aid)
+                val result = runCatching {
+                    // v0.4.20：多选后逐张统一压缩；服务器提示过大/分辨率过高时自动降档重试
+                    PostActions.uploadImageSmart(
+                        context = pickContext,
+                        fid = uploadFid,
+                        tid = tid,
+                        uri = uri,
+                        namePrefix = "reply",
+                    )
+                }.getOrNull()
+                if (result != null) {
+                    replyImages.add(uri to result.first)
+                } else {
+                    failed++
                 }
             }
             uploadingImage = false
-            toast = if (replyImages.isEmpty()) {
-                "图片上传失败：" + (PostActions.lastUploadError?.take(80)?.replace("\n", " ") ?: "未知原因")
-            } else {
-                "已上传 ${replyImages.size} 张图片"
+            val uploadedNow = uris.size - failed
+            val lastErr = PostActions.lastUploadError?.take(80)?.replace("\n", " ")
+            toast = when {
+                replyImages.isEmpty() -> "图片上传失败：" + (lastErr ?: "未知原因")
+                failed > 0 -> "本次上传 $uploadedNow 张，$failed 张失败：" + (lastErr ?: "未知原因")
+                else -> "已上传 ${replyImages.size} 张图片"
             }
         }
     }
@@ -1337,7 +1346,22 @@ fun ThreadDetailScreen(
                 images = replyImages,
                 onRemoveImage = { replyImages.remove(it) },
                 uploadingImage = uploadingImage,
-                onPickImage = { pickReplyImages.launch("image/*") },
+                onPickImage = {
+                    if (!androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+                            .isPhotoPickerAvailable(pickContext)
+                    ) {
+                        android.widget.Toast.makeText(
+                            pickContext,
+                            "长按图片可多选，选完点右上角「选择」",
+                            android.widget.Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                    pickReplyImages.launch(
+                        androidx.activity.result.PickVisualMediaRequest(
+                            androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly,
+                        ),
+                    )
+                },
                 onOpenSmiley = { keyboard?.hide(); showSmiley = true },
                 onOpenMention = {
                     keyboard?.hide()

@@ -358,46 +358,49 @@ fun NewThreadScreen(
     /** 压缩并上传一张图片；成功后在光标处插入 [attach]aid[/attach]。返回是否成功 */
     suspend fun uploadOne(item: ComposeImage): Boolean {
         updateImage(item.key) { it.copy(uploading = true, failed = false, error = null, progress = 0) }
-        // v0.4.8：先压缩再上传（最长边 1600 / JPEG 85），弱网更快
-        val bytes = runCatching { cn.mce.starlight.core.ImageCompressor.compress(context, item.uri) }.getOrNull()
-        if (bytes == null || bytes.isEmpty()) {
-            updateImage(item.key) { it.copy(uploading = false, failed = true, error = "图片读取/压缩失败") }
-            DiagStats.recordCompose("img_upload_fail:compress")
+        // v0.4.20：统一压缩且服务器提示过大/分辨率过高时自动降档重试
+        // （旧实现 ≤512KB 直接传原图，小体积高分辨率图片会被论坛拒绝）
+        val result = runCatching {
+            PostActions.uploadImageSmart(
+                context = context,
+                fid = fid,
+                tid = null,
+                uri = item.uri,
+                namePrefix = "image",
+                onProgress = { p ->
+                    scope.launch { updateImage(item.key) { it.copy(progress = p) } }
+                },
+            )
+        }.getOrNull()
+        if (result == null) {
+            val err = PostActions.lastUploadError?.take(120) ?: "图片上传失败"
+            updateImage(item.key) { it.copy(uploading = false, failed = true, error = err) }
+            DiagStats.recordCompose("img_upload_fail")
             return false
         }
+        val (aid, bytes) = result
         // 本地留一份压缩后的图片：草稿恢复/预览用（来源 Uri 的临时授权重启后失效）
         val localFile = java.io.File(java.io.File(context.filesDir, "draft_images").apply { mkdirs() }, "img_${item.key}.jpg")
         val savedLocal = runCatching { localFile.outputStream().use { it.write(bytes) }; true }.getOrDefault(false)
-        val name = "image_${System.currentTimeMillis()}.jpg"
-        val aid = PostActions.uploadImage(fid, null, bytes, name) { p ->
-            scope.launch { updateImage(item.key) { it.copy(progress = p) } }
+        updateImage(item.key) {
+            it.copy(
+                uploading = false,
+                aid = aid,
+                progress = 100,
+                localPath = if (savedLocal) localFile.absolutePath else null,
+                uri = if (savedLocal) Uri.fromFile(localFile) else it.uri,
+            )
         }
-        return if (aid != null) {
-            updateImage(item.key) {
-                it.copy(
-                    uploading = false,
-                    aid = aid,
-                    progress = 100,
-                    localPath = if (savedLocal) localFile.absolutePath else null,
-                    uri = if (savedLocal) Uri.fromFile(localFile) else it.uri,
-                )
-            }
-            // v0.3.10：类「小黑盒」图文 —— 选完图就在光标处插入，图片跟着文字段落走，
-            // 不再像旧版那样先攒着、等发布时统一堆到正文末尾
-            if (images.any { it.key == item.key }) {
-                contentField = contentField.insertAtCursor("\n[attach]$aid[/attach]\n")
-            }
-            true
-        } else {
-            val err = PostActions.lastUploadError?.take(120) ?: "上传失败"
-            updateImage(item.key) { it.copy(uploading = false, failed = true, error = err) }
-            DiagStats.recordCompose("img_upload_fail")
-            false
+        // v0.3.10：类「小黑盒」图文 —— 选完图就在光标处插入，图片跟着文字段落走，
+        // 不再像旧版那样先攒着、等发布时统一堆到正文末尾
+        if (images.any { it.key == item.key }) {
+            contentField = contentField.insertAtCursor("\n[attach]$aid[/attach]\n")
         }
+        return true
     }
 
     val pickImages = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetMultipleContents(),
+        ActivityResultContracts.PickMultipleVisualMedia(maxItems = 9),
     ) { uris ->
         if (uris.isNullOrEmpty()) return@rememberLauncherForActivityResult
         val newItems = uris.map { ComposeImage(key = nextImageKey++, uri = it, uploading = true) }
@@ -1388,7 +1391,22 @@ fun NewThreadScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        ToolButton("图片") { pickImages.launch("image/*") }
+                        ToolButton("图片") {
+                            // 无系统 Photo Picker 的旧机型会回退到文档选择器：多选需要长按，
+                            // 给一次提示，避免用户以为只能一张一张选（v0.4.20）
+                            if (!ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(context)) {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "长按图片可多选，选完点右上角「选择」",
+                                    android.widget.Toast.LENGTH_LONG,
+                                ).show()
+                            }
+                            pickImages.launch(
+                                androidx.activity.result.PickVisualMediaRequest(
+                                    ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                ),
+                            )
+                        }
                         ToolButton("@") {
                             showMentionPanel = true
                             if (mentionContacts.isEmpty()) {

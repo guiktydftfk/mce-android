@@ -1,5 +1,7 @@
 package cn.mce.starlight.data
 
+import android.content.Context
+import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
@@ -104,6 +106,9 @@ object PostActions {
     /** 最近一次上传失败时服务端返回的原文（用于排查/提示） */
     var lastUploadError: String? = null
 
+    /** v0.4.20：最近一次上传失败对应的 DISCUZUPLOAD 状态码（2/3/5/11 过大、13 分辨率过高、6 数量上限…） */
+    var lastUploadErrorCode: Int? = null
+
     /** 上传令牌缓存：key = tid（回帖）或 -fid（发帖） */
     private val uploadAuthCache = mutableMapOf<Int, Pair<String, String>>()
     private val uploadHashRegex = Regex("""hash\s*:\s*"([a-fA-F0-9]{32})"""")
@@ -143,6 +148,7 @@ object PostActions {
         onProgress: ((Int) -> Unit)? = null,
     ): String? =
         withContext(Dispatchers.IO) {
+            lastUploadErrorCode = null
             runCatching {
                 val auth = fetchUploadAuth(fid, tid)
                 if (auth == null) {
@@ -214,6 +220,7 @@ object PostActions {
                         ?: aidQueryRegex.find(resp)?.groupValues?.get(1)
                 }
                 if (aid == null) {
+                    lastUploadErrorCode = parseUploadStatus(resp)
                     lastUploadError = friendlyUploadError(resp) ?: ("HTTP $code " + resp.take(180))
                     // 令牌可能过期：清缓存，下次重取
                     uploadAuthCache.remove(tid ?: -fid)
@@ -222,16 +229,58 @@ object PostActions {
             }.getOrNull()
         }
 
+    private fun parseUploadStatus(resp: String): Int? {
+        val s = resp.trim()
+        if (!s.startsWith("DISCUZUPLOAD")) return null
+        return s.split(discuzUploadSplit).getOrNull(2)?.toIntOrNull()
+    }
+
+    /**
+     * v0.4.20：压缩后上传；服务器提示「过大 / 分辨率过高」时自动降档重试。
+     * 返回 aid + 成功那一档的压缩字节；失败时 [lastUploadError] 为最后一次的提示。
+     */
+    suspend fun uploadImageSmart(
+        context: Context,
+        fid: Int,
+        tid: Int?,
+        uri: Uri,
+        namePrefix: String,
+        onProgress: ((Int) -> Unit)? = null,
+    ): Pair<String, ByteArray>? = withContext(Dispatchers.IO) {
+        val tiers = cn.mce.starlight.core.ImageCompressor.UPLOAD_TIERS
+        for ((index, tier) in tiers.withIndex()) {
+            val (maxDim, quality) = tier
+            val bytes = runCatching {
+                cn.mce.starlight.core.ImageCompressor.compress(context, uri, maxDim, quality)
+            }.getOrNull()
+            if (bytes == null || bytes.isEmpty()) {
+                lastUploadError = "图片读取失败（格式不支持或文件损坏）"
+                lastUploadErrorCode = null
+                return@withContext null
+            }
+            val name = "${namePrefix}_${System.currentTimeMillis()}.jpg"
+            val aid = uploadImage(fid, tid, bytes, name, onProgress)
+            if (aid != null) return@withContext (aid to bytes)
+            // 只有服务端明确说「过大/分辨率过高/不合法」才降档重试
+            if (index == tiers.lastIndex || lastUploadErrorCode !in RETRYABLE_UPLOAD_CODES) {
+                return@withContext null
+            }
+        }
+        null
+    }
+
+    /** 可通过压缩/降分辨率重试的上传失败状态码 */
+    private val RETRYABLE_UPLOAD_CODES = setOf(2, 3, 5, 7, 9, 11, 13)
+
     /**
      * v0.4.10：把 Discuz 上传失败回包（DISCUZUPLOAD|1|错误码|...|扩展名|错误类型|限制字节）
      * 翻译成用户看得懂的话。发帖表单 HTML 里不带大小/类型限制字段（已抓包核对），
      * 只能从失败回包里的限制值反推，不再只显示一坨原始响应。
      */
-    private fun friendlyUploadError(resp: String): String? {
+    internal fun friendlyUploadError(resp: String): String? {
         val s = resp.trim()
         if (!s.startsWith("DISCUZUPLOAD")) return null
         val parts = s.split(discuzUploadSplit)
-        if (parts.getOrNull(1) != "1") return null
         val code = parts.getOrNull(2)?.toIntOrNull() ?: 0
         if (code == 0) return null
         val errType = parts.getOrNull(7).orEmpty()
@@ -248,6 +297,14 @@ object PostActions {
             errType == "ban" -> "该图片类型不允许上传"
             errType == "perday" ->
                 if (limitText != null) "今日上传额度已用完（单张不能超过 $limitText）" else "今日上传额度已用完"
+            code == 13 -> "图片分辨率过高，服务器拒绝上传"
+            code == 2 || code == 3 || code == 5 || code == 11 ->
+                "图片过大" + (limitText?.let { "（单张不能超过 $it）" } ?: "") + "，服务器拒绝上传"
+            code == 6 -> "今日上传的附件数量已达上限"
+            code == 7 || code == 9 -> "没有合法的文件被上传"
+            code == 8 -> "附件文件无法保存"
+            code == 10 -> "非法操作"
+            code == 12 -> "文件名包含敏感词"
             limitText != null -> "图片过大，单张不能超过 $limitText"
             else -> "图片上传失败（错误码 $code）"
         }
