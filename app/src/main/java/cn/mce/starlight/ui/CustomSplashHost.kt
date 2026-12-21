@@ -34,31 +34,26 @@ import kotlinx.coroutines.delay
  * v0.4.7：启动页宿主。
  *
  * v0.4.8 调整：
- *  - 用户设置过启动图 → 全屏展示自定义图片（约 900ms）；
- *  - 没有设置启动图 → 展示 **默认品牌启动页**（小胖星 logo + 名称 + 标语，约 520ms）。
+ *  - 用户设置过启动图 → 全屏展示自定义图片；
+ *  - 没有设置启动图 → 展示 **默认品牌启动页**（小胖星 logo + 名称 + 标语）。
  *    原因：Android 12+ 系统启动画面依赖 `windowSplashScreenAnimatedIcon`，但部分设备/模拟器
  *    （含 MuMu 等）不绘制系统启动图标，导致用户看不到任何启动 logo；这里在应用内兜底，
  *    所有机型都能看到一致的品牌启动页。
+ * v0.4.16：启动页（自定义图 / 默认品牌页）统一显示 2 秒。
  */
+private const val SPLASH_DURATION_MS = 2000L
+
 @Composable
 fun CustomSplashHost(content: @Composable () -> Unit) {
     val ctx = LocalContext.current
     val file = remember { SplashImageStore.current(ctx) }
     var visible by remember { mutableStateOf(!SplashImageStore.consumed) }
-    // v0.4.8：刚安装 / 刚清过图片缓存时启动页多停留到 2 秒（只延时，不做网络预热）
-    val emptyImageCache = remember { file == null && cn.mce.starlight.core.ImageCacheInfo.isEmpty(ctx) }
 
     Box(Modifier.fillMaxSize()) {
         content()
         if (visible) {
             LaunchedEffect(Unit) {
-                delay(
-                    when {
-                        file != null -> 900
-                        emptyImageCache -> 2000
-                        else -> 520
-                    },
-                )
+                delay(SPLASH_DURATION_MS)
                 visible = false
                 SplashImageStore.consumed = true
             }

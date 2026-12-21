@@ -6,7 +6,7 @@ import java.io.File
 
 /**
  * v0.4.7：自定义启动页首图。
- * 图片保存在应用私有目录 files/splash/splash.jpg；启动时全屏展示约 900ms 后自动淡出。
+ * 图片保存在应用私有目录 files/splash/splash.jpg；启动时全屏展示 2 秒后自动淡出。
  */
 object SplashImageStore {
     /** 本次进程是否已经展示过启动图（避免旋转/切页重复出现） */
