@@ -4,8 +4,9 @@
     <style name="Theme.MCE" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowSplashScreenBackground">@color/splash_bg_solid</item>
         <!-- v0.4.8：启动画面 logo 明确指定品牌星星（不再用白底应用图标，避免启动页出现白色方块） -->
-        <!-- v0.4.18：按用户要求，系统启动画面不再显示另一张图，只保留应用内的品牌启动页（带标语） -->
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_icon_blank</item>
+        <!-- v0.4.18：系统启动画面直接显示带标语的品牌图（与应用内品牌启动页同一张图），
+             内容按 192dp 圆形安全区排版；不再经过纯黑过渡画面 -->
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_brand</item>
         <item name="android:windowBackground">@drawable/splash_bg</item>
         <item name="android:statusBarColor">@color/splash_bg_solid</item>
         <item name="android:windowLightStatusBar">false</item>

@@ -116,6 +116,14 @@
 - 真机验证：首页实底/footer 图标与占位；帖子中性底+全宽图+新版操作行+更多菜单+统计行；打赏明细弹窗；楼层「···」弹楼层操作；操作行「回复」聚焦输入框并弹键盘；图片查看器「图片操作」菜单；发帖页 1 字草稿不弹恢复、10 字草稿重进弹窗且「继续编辑」可恢复、「直接退出」可丢弃
 - 单测 216 通过；本轮未跑冒烟
 
+## 2026-12-21 · 启动页取消黑屏过渡（未发布）
+- 用户要求「取消过渡画面，直接进入品牌启动页」：
+  - 新增 `ic_splash_brand.png`（小胖星 + MCE 星光班 + 标语，内容按 Android 12 启动图标 192dp 圆形安全区排版）
+  - Android 12+ `windowSplashScreenAnimatedIcon`、`splash_bg`（windowBackground，API 26–30 及过渡）与应用内 `CustomSplashHost` 全部改用这张图，背景统一 `#0E0F11`
+  - `windowSplashScreenBackground` 不再出现纯黑过渡画面（系统启动画面即显示品牌图）；应用内品牌页保持 2 秒
+  - 移除 `splash_icon_blank.xml`；`ic_brand_star` 仍用于锁屏/其它位置
+  - 真机冷启动逐帧验证：启动直接显示品牌图（不再有黑屏帧）→ 2 秒后首页
+
 ## 2026-12-21 · 启动页只保留带标语的品牌页（未发布）
 - 按用户要求：启动时只显示带「赋能星未来，有爱星光班」的应用内品牌启动页，去掉另一张星星图
   - `splash_bg.xml` 去掉居中 `ic_brand_star`（API 26–30 及 Android 12+ 的 windowBackground 仅纯色底）

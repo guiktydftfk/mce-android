@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- v0.4.8：启动窗口背景 = 品牌底色 + 居中「小胖星」logo。
-     v0.4.18：按用户要求，启动时只保留带「赋能星未来，有爱星光班」的应用内品牌启动页，
-     系统启动画面和窗口背景不再显示另一张星星图片（这里只留纯色底）。
-     低版本（API 26–30）用 windowBackground 展示纯色；Android 12+ 系统启动画面图标改为透明。 -->
+     v0.4.18：按用户要求，启动时只保留带「赋能星未来，有爱星光班」的品牌启动页，
+     系统启动画面、窗口背景和应用内启动页统一用同一张品牌图，避免出现纯黑过渡画面。
+     品牌内容已按 Android 12+ 系统启动图标 192dp 圆形安全区排版。 -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:drawable="@color/splash_bg_solid" />
+    <item>
+        <bitmap
+            android:gravity="center"
+            android:src="@drawable/ic_splash_brand" />
+    </item>
 </layer-list>

@@ -2,12 +2,8 @@ package cn.mce.starlight.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +36,8 @@ import kotlinx.coroutines.delay
  *    （含 MuMu 等）不绘制系统启动图标，导致用户看不到任何启动 logo；这里在应用内兜底，
  *    所有机型都能看到一致的品牌启动页。
  * v0.4.16：启动页（自定义图 / 默认品牌页）统一显示 2 秒。
+ * v0.4.18：默认品牌页改用与系统启动画面/窗口背景相同的品牌图（小胖星 + 名称 + 标语），
+ *           启动第一帧即显示品牌图，不再先出现纯黑过渡帧。
  */
 private const val SPLASH_DURATION_MS = 2000L
 
@@ -78,31 +76,16 @@ fun CustomSplashHost(content: @Composable () -> Unit) {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(Color.Black),
+                        .background(Color(0xFF0E0F11)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Image(
-                            painter = painterResource(R.drawable.ic_brand_star),
-                            contentDescription = "MCE 星光班",
-                            modifier = Modifier.size(132.dp),
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        Text(
-                            "MCE 星光班",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = Color.White,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "赋能星未来，有爱星光班",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color(0xFFB0B3B8),
-                        )
-                    }
+                    // v0.4.18：与系统启动画面/窗口背景使用同一张品牌图（小胖星 + MCE 星光班 + 标语），
+                    // 避免启动时先出现黑屏/另一张图片再切到品牌页。图内已按 192dp 圆形安全区排版。
+                    Image(
+                        painter = painterResource(R.drawable.ic_splash_brand),
+                        contentDescription = "MCE 星光班 · 赋能星未来，有爱星光班",
+                        modifier = Modifier.size(288.dp),
+                    )
                 }
             }
         }
