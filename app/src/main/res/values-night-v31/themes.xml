@@ -3,7 +3,8 @@
     <style name="Theme.MCE" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowSplashScreenBackground">@color/splash_bg_solid</item>
         <!-- v0.4.8：启动画面 logo 明确指定品牌星星（不再用白底应用图标，避免启动页出现白色方块） -->
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <!-- v0.4.18：系统启动画面改为透明图标，只保留应用内带标语的品牌启动页 -->
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_icon_blank</item>
         <item name="android:windowBackground">@drawable/splash_bg</item>
         <item name="android:statusBarColor">@color/splash_bg_solid</item>
         <item name="android:windowLightStatusBar">false</item>
