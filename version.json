@@ -6,16 +6,16 @@
     "emergency":  false,
     "apk":  "https://gh-proxy.com/https://raw.githubusercontent.com/guiktydftfk/mce-android/main/release/MCE-latest.apk",
     "canary":  {
-                   "versionName":  "0.4.9-beta2",
-                   "versionCode":  60,
-                   "sha256":  "D40308525A7C54F8C26A21E21FF54612DCD34463722C0EBBA58E4DBFDE53BC80",
+                   "versionName":  "0.4.9-beta3",
+                   "versionCode":  61,
+                   "sha256":  "F78966A94D2CB1449D9B744C19E4B210F912B35E6BE71830D2322E0E44A6B945",
                    "uids":  [
                                 2549,
                                 3303,
                                 4146,
                                 2782
                             ],
-                   "notes":  "0.4.9-beta2 内测修复：\n- 低数据流量模式：更新现在真的只在 WiFi/不计费网络下载（beta1 里策略写了但没接线）；移动网络下弹窗提供「仍要下载」入口\n- 提醒通知改用独立频道：现在可以和「未读私信」分别静音（之前两者共用一个频道）\n- 楼层长按菜单：在正文上长按也能弹出「复制链接 / 举报 / 只看该作者」（之前点正文没反应）\n- 刚发的回复：服务端索引慢时不再被刷新覆盖消失，会一直保留到服务端返回为止\n- 清理：移除已停用的内置网页页（举报/编辑早已是原生表单）\n- 其余内容与 0.4.9-beta 相同",
-                   "apk":  "https://gh-proxy.com/https://raw.githubusercontent.com/guiktydftfk/mce-android/main/release/canary/MCE-starlight-v0.4.9-beta2.apk"
+                   "notes":  "0.4.9-beta3 内测更新：\n- 视觉与交互优化：首页实底顶栏、主帖中性底+主题色竖条、帖内图片放大、操作行图标化+更多菜单、赞赏按钮保留右下角、首页卡片页脚统一、空状态、设置分组/时间选择器、我的与抽屉图标分组、浅色对比与动效\n- 发帖页：草稿恢复先询问（小草稿不打扰）、分类必选星号、发布按钮空表单置灰、发帖预览卡片、@ 面板补最近联系人、回复工具行聚焦才展开\n- 列表记忆：首页/搜索/我的/私信/通知等返回保留位置与分页，设置页回顶；详情页筛选跨页记住\n- 我的：星光值改电脑版精确统计、今日新增改用积分记录真实入账、明细补「已使用星光值」；移除底部资料字段（统一在「我的资料」查看）\n- 修复：今日新增星光/星光值显示错误；通知行「查看」改箭头；顶栏「全部已读」仅未读时出现；帖子标题滚动后才显示\n- 启动页统一显示 2 秒；单测 219 通过、冒烟全部通过",
+                   "apk":  "https://gh-proxy.com/https://raw.githubusercontent.com/guiktydftfk/mce-android/main/release/canary/MCE-starlight-v0.4.9-beta3.apk"
                }
 }
