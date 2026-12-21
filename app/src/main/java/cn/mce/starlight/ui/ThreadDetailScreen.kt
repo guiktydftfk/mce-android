@@ -179,6 +179,8 @@ fun ThreadDetailScreen(
     // v0.4.9-beta2：回帖成功后本地先插入的楼层。服务端索引比刷新慢时，刷新会把它们冲掉；
     // 这里单独留存，刷新后只要服务端还没返回同一条，就继续续在列表末尾。
     var pendingLocalReplies by remember(tid) { mutableStateOf(listOf<Post>()) }
+    // v0.4.19：发送每条本地回复前服务端最大 pid（用于带引用回复也能正确对齐，不再留空白占位）
+    var pendingLocalBaselines by remember(tid) { mutableStateOf(mapOf<Int, Int>()) }
     var toast by remember { mutableStateOf<String?>(null) }
     // v0.4.8：需要密码的帖子
     var passwordInput by remember { mutableStateOf("") }
@@ -328,9 +330,21 @@ fun ThreadDetailScreen(
                     d
                 }
                 // v0.4.9-beta2：服务端还没索引到的新回复继续保留在末尾，避免「刚发的回复一刷新就消失」
-                val stillPending = cn.mce.starlight.data.LocalReplyMerge.stillPending(pendingLocalReplies, merged.posts)
+                // v0.4.19：先从列表里剔掉本地占位（负 pid），只拿服务端楼层做合并判断，
+                // 避免把上一轮的本地占位误当“服务端已返回”，或在后续页加载时重复追加。
+                val serverPosts = merged.posts.filter { it.pid > 0 }
+                val stillPending = cn.mce.starlight.data.LocalReplyMerge.stillPending(
+                    pendingLocalReplies,
+                    serverPosts,
+                    pendingLocalBaselines,
+                )
                 pendingLocalReplies = stillPending
-                val finalPosts = if (stillPending.isEmpty()) merged.posts else merged.posts + stillPending
+                if (pendingLocalBaselines.isNotEmpty()) {
+                    pendingLocalBaselines = pendingLocalBaselines.filterKeys { id ->
+                        stillPending.any { it.pid == id }
+                    }
+                }
+                val finalPosts = if (stillPending.isEmpty()) serverPosts else serverPosts + stillPending
                 state = if (finalPosts.isEmpty()) DetailState.Error("没有解析到楼层内容")
                 else DetailState.Content(merged.copy(posts = finalPosts))
             }
@@ -369,9 +383,23 @@ fun ThreadDetailScreen(
                             return
                         }
                         // v0.4.2：保留详情级字段（评分/fid…）——旧写法从「下一页」对象 copy 会丢掉这些字段
+                        // v0.4.19：后续页里可能终于出现刚发的回复 → 这里也合并一次，及时清掉本地占位
+                        val mergedPosts = cur.posts + fresh
+                        val serverPosts = mergedPosts.filter { it.pid > 0 }
+                        val stillPending = cn.mce.starlight.data.LocalReplyMerge.stillPending(
+                            pendingLocalReplies,
+                            serverPosts,
+                            pendingLocalBaselines,
+                        )
+                        pendingLocalReplies = stillPending
+                        if (pendingLocalBaselines.isNotEmpty()) {
+                            pendingLocalBaselines = pendingLocalBaselines.filterKeys { id ->
+                                stillPending.any { it.pid == id }
+                            }
+                        }
                         state = DetailState.Content(
                             cur.copy(
-                                posts = cur.posts + fresh,
+                                posts = serverPosts + stillPending,
                                 page = d.page,
                                 hasNextPage = d.hasNextPage,
                             ),
@@ -1253,24 +1281,34 @@ fun ThreadDetailScreen(
                 toast = r.message
                 if (r.ok) {
                     // v0.4.9：乐观插入自己的回复，先立刻可见；随后后台强制刷新对齐服务端
+                    // v0.4.19：之前本地块的 blocks 留空 → 显示空白「我 / 刚刚」；
+                    // 且带引用回复时服务端 contentText 是「引用+正文」，旧合并规则永远对不上，
+                    // 空白占位会一直留在列表末尾。现在按 BBCode 渲染本地正文，并记录发送前的
+                    // 最大 pid 作为合并基线（见 LocalReplyMerge）。
                     val myText = replyText.text.trim()
+                    val myBlocks = cn.mce.starlight.data.LocalReplyMerge.previewBlocks(myText)
+                    val myPlain = myBlocks.filterIsInstance<ContentBlock.Text>()
+                        .joinToString("\n") { it.text }.trim()
                     (state as? DetailState.Content)?.let { st ->
                         val lastPost = st.detail.posts.lastOrNull()
-                        if (myText.isNotBlank() && lastPost != null) {
+                        if (myPlain.isNotBlank() && lastPost != null) {
+                            val localPid = -System.currentTimeMillis().toInt()
+                            val basePid = st.detail.posts.filter { it.pid > 0 }.maxOfOrNull { it.pid } ?: 0
                             val local = lastPost.copy(
-                                pid = -System.currentTimeMillis().toInt(),
+                                pid = localPid,
                                 uid = cn.mce.starlight.core.SessionStore.uid,
                                 author = "我",
                                 avatarUrl = cn.mce.starlight.core.SessionStore.avatarUrl,
                                 contentHtml = "",
-                                contentText = myText,
-                                images = emptyList(),
-                                blocks = emptyList(),
+                                contentText = myPlain,
+                                images = myBlocks.filterIsInstance<ContentBlock.Image>().map { it.url },
+                                blocks = myBlocks,
                                 floorLabel = "刚刚",
                                 dateText = "刚刚",
                                 isOp = false,
                             )
                             pendingLocalReplies = pendingLocalReplies + local
+                            pendingLocalBaselines = pendingLocalBaselines + (localPid to basePid)
                             state = DetailState.Content(st.detail.copy(posts = st.detail.posts + local))
                             runCatching { detailListState.scrollToItem(st.detail.posts.size) }
                         }
