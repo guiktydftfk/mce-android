@@ -28,6 +28,8 @@ object PersonalClient {
         val time: String?,
         /** v0.4.1：所在版块（网页端条目里带 forumdisplay 链接） */
         val forum: String? = null,
+        /** v0.4.21：该主题下我最新一条回复的 pid（越大越新），用于按最近回复排序 */
+        val lastReplyPid: Int = 0,
     )
     data class FavoriteItem(val tid: Int, val title: String, val forumName: String?)
     /** 私信会话条目（v0.3.4） */
@@ -67,8 +69,19 @@ object PersonalClient {
     /** 我的回复：li.home_thread_reply */
     suspend fun loadMyReplies(page: Int): List<ReplyItem> = withContext(Dispatchers.IO) {
         val url = "$BASE/home.php?mod=space&do=thread&view=me&from=space&type=reply&page=$page"
-        val doc = Jsoup.parse(GenericPageClient.get(url), url)
-        doc.select("li.home_thread_reply, li[class*=home_thread_reply]").mapNotNull { li ->
+        parseMyReplies(GenericPageClient.get(url))
+    }
+
+    /**
+     * v0.4.21：解析“我的回复”。
+     *
+     * 论坛移动端把同一主题下的多条回复合并在一个 li.home_thread_reply 里，但主题顺序按 tid
+     * 输出（最新回复的主题不一定在上面）。旧实现直接按页面顺序展示，刚回复的主题会沉在底部，
+     * 看起来像“我的回复不更新”。这里按该主题下最后一条回复的 pid（越大越新）倒序排列。
+     */
+    internal fun parseMyReplies(html: String): List<ReplyItem> {
+        val doc = Jsoup.parse(html, BASE)
+        return doc.select("li.home_thread_reply, li[class*=home_thread_reply]").mapNotNull { li ->
             val link = li.selectFirst("div.mbm a, a[href*=ptid], a[href*=tid]") ?: return@mapNotNull null
             val tid = tidRegex.find(link.attr("href"))?.groupValues?.get(1)?.toIntOrNull()
                 ?: return@mapNotNull null
@@ -78,8 +91,15 @@ object PersonalClient {
             val forum = li.select("a[href]")
                 .firstOrNull { it.attr("href").contains("forumdisplay") && it.text().trim().length in 2..12 }
                 ?.text()?.trim()
-            ReplyItem(tid, link.text().trim(), content, time, forum)
-        }
+            // 同一主题下有多条 p.my_reply：链接 pid 越大 = 我最近一次回复越新
+            val lastReplyPid = li.select("p.my_reply a[href*=goto=findpost]").mapNotNull { a ->
+                pidRegex.find(a.attr("href"))?.groupValues?.get(1)?.toIntOrNull()
+            }.maxOrNull() ?: 0
+            ReplyItem(tid, link.text().trim(), content, time, forum, lastReplyPid)
+        }.sortedWith(
+            compareByDescending<ReplyItem> { it.lastReplyPid }
+                .thenByDescending { it.tid },
+        )
     }
 
     /** 我的收藏：带 favid= 的条目 */

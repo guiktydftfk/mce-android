@@ -130,22 +130,51 @@ fun MyThreadsScreen(
 }
 
 /** 我的回复 */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun MyRepliesScreen(
     onMenu: () -> Unit,
     onOpenThread: (Int, String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     var state by remember { mutableStateOf<PState<PersonalClient.ReplyItem>>(PState.Loading) }
+    var refreshing by remember { mutableStateOf(false) }
 
-    suspend fun load() {
+    suspend fun load(showLoading: Boolean = true) {
+        if (showLoading) state = PState.Loading
         runCatching { PersonalClient.loadMyReplies(1) }
             .onSuccess { state = PState.Content(it) }
-            .onFailure { state = PState.Error(cn.mce.starlight.core.UiError.friendly(it)) }
+            .onFailure { e ->
+                if (!showLoading && state is PState.Content) {
+                    // v0.4.21：下拉刷新失败时保留旧列表，给个提示
+                    android.widget.Toast.makeText(
+                        ctx,
+                        "刷新失败：" + cn.mce.starlight.core.UiError.friendly(e),
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                } else {
+                    state = PState.Error(cn.mce.starlight.core.UiError.friendly(e))
+                }
+            }
     }
     LaunchedEffect(Unit) { load() }
     Box(Modifier.fillMaxSize()) {
-        when (val s = state) {
+        // v0.4.21：支持下拉刷新（按最新回复 pid 倒序，见 PersonalClient.parseMyReplies）
+        androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = {
+                if (!refreshing) {
+                    refreshing = true
+                    scope.launch {
+                        load(showLoading = false)
+                        refreshing = false
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            when (val s = state) {
             is PState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
             is PState.Error -> ErrorBlock(s.message) { scope.launch { state = PState.Loading; load() } }
             is PState.Content -> LazyColumn(
@@ -202,6 +231,7 @@ fun MyRepliesScreen(
                         }
                     }
                 }
+            }
             }
         }
         ImmersiveTopBar(title = "我的回复", modifier = Modifier.align(Alignment.TopStart), onMenu = onMenu)
