@@ -42,6 +42,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
@@ -1043,17 +1044,45 @@ fun NewThreadScreen(
         }
 
         // v0.4.0：预览改为独立页面（点按钮才生成一次），编辑区不再实时预览
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(
-                enabled = contentField.text.isNotBlank(),
-                onClick = { showPreview = true },
-            ) { Text("发帖预览") }
-            Text(
-                "点开后按发布后的样子查看排版/颜色/图片（不是实时预览）",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        // v0.4.14：预览入口改成整行卡片（图标 + 标题 + 说明），不再是「按钮 + 一行小字」的弱引导
+        val previewEnabled = contentField.text.isNotBlank()
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (previewEnabled) 1f else 0.5f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = previewEnabled) { showPreview = true },
+        ) {
+            Row(
+                Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Filled.List,
+                    contentDescription = null,
+                    tint = if (previewEnabled) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "发帖预览",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        "按发布后的样子查看排版/颜色/图片（不是实时预览）",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (previewEnabled) {
+                    Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
+        Spacer(Modifier.height(8.dp))
 
         // ---------- 投票（v0.4.10 A6：从 Tab 降级为正文里的组件，可随时移除） ----------
         if (pollMode) {

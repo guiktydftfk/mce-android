@@ -113,6 +113,28 @@ object ProfileCommon {
         else -> name
     }
 
+    /**
+     * v0.4.14：从「积分记录」表汇总某天正数入账。
+     * 行结构：[操作, 积分变更(如「社区值 +2」), 详情, 变更时间(2026-12-21 09:09)]。
+     * 返回 null 表示页面上没有可识别的记录行（解析失败 → 调用方退回本地快照）；当天没有入账返回 0。
+     */
+    fun creditTodayGain(doc: Document, today: String): Int? {
+        val rows = doc.select("tr").map { tr ->
+            tr.select("td").map { cell -> cell.text().trim() }
+        }.filter { cells ->
+            cells.size >= 4 && Regex("""^\d{4}-\d{2}-\d{2}""").containsMatchIn(cells[3])
+        }
+        if (rows.isEmpty()) return null
+        var gain = 0
+        rows.forEach { cells ->
+            if (!cells[3].startsWith(today)) return@forEach
+            Regex("""([+\-])\s*(\d+)""").find(cells[1])?.let { m ->
+                if (m.groupValues[1] == "+") gain += m.groupValues[2].toIntOrNull() ?: 0
+            }
+        }
+        return gain
+    }
+
     /** 统计数字（主题 / 回帖 / 积分…） */
     fun stats(text: String, labels: List<String>): Map<String, String> {
         val result = mutableMapOf<String, String>()

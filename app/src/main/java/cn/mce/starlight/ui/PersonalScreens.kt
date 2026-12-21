@@ -21,8 +21,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -489,29 +492,7 @@ fun NoticesScreen(
                 }
             }
 
-            // v0.4.3：服务端顽固未读时的手动兜底
-            if (tab == 1 && MessageCenter.unreadPm > 0) {
-                Text(
-                    "全部标为已读",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .padding(start = 14.dp, top = 2.dp)
-                        .clickable {
-                            scope.launch {
-                                runCatching { PersonalClient.loadPm(1) }
-                                    .onSuccess { items ->
-                                        cn.mce.starlight.core.PmReadStore.markAllRead(items)
-                                        val effective = cn.mce.starlight.core.PmReadStore.overlay(items)
-                                        pmState = PState.Content(effective)
-                                        MessageCenter.applyPmItems(effective)
-                                        MessageCenter.dismissBanner()
-                                    }
-                                    .onFailure { }
-                            }
-                        },
-                )
-            }
+            // v0.4.14：删除原「全部标为已读」小字，改由顶栏在有未读时显示（见顶部 ImmersiveTopBar.actions）
 
             if (tab == 0) {
                 when (val s = noticeState) {
@@ -595,6 +576,24 @@ fun NoticesScreen(
             title = "消息提醒",
             modifier = Modifier.align(Alignment.TopStart),
             onMenu = onMenu,
+            actions = {
+                // v0.4.14：仅当前页签有未读时出现「全部已读」，避免常驻占位
+                if (tab == 1 && MessageCenter.unreadPm > 0) {
+                    TextButton(onClick = {
+                        scope.launch {
+                            runCatching { PersonalClient.loadPm(1) }
+                                .onSuccess { items ->
+                                    cn.mce.starlight.core.PmReadStore.markAllRead(items)
+                                    val effective = cn.mce.starlight.core.PmReadStore.overlay(items)
+                                    pmState = PState.Content(effective)
+                                    MessageCenter.applyPmItems(effective)
+                                    MessageCenter.dismissBanner()
+                                }
+                                .onFailure { }
+                        }
+                    }) { Text("全部已读") }
+                }
+            },
         )
     }
 }
@@ -613,6 +612,7 @@ private fun NoticeRow(
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         // v0.3.7：未读红点原来画在「已 clip(CircleShape) 的头像 Box」内部，会被圆形裁剪吃掉，
         // 表现为「页签角标有未读、列表却像全已读」。改成外层 Box 承载头像 + 红点，红点不再被裁。
@@ -658,8 +658,10 @@ private fun NoticeRow(
             }
             text?.let {
                 Spacer(Modifier.height(4.dp))
+                // v0.4.14：站点提示文本末尾带「查看」纯文本，去掉后改用行尾箭头表达可点
+                val shown = it.trim().removeSuffix("查看").trim()
                 Text(
-                    it,
+                    shown,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 3,
@@ -667,5 +669,11 @@ private fun NoticeRow(
                 )
             }
         }
+        Icon(
+            Icons.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+            modifier = Modifier.size(20.dp),
+        )
     }
 }

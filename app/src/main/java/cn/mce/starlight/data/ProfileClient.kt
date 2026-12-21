@@ -36,13 +36,18 @@ object ProfileClient {
         val level: String? = null,
         /** v0.4.1：积分明细（社区值/赞赏值/职务值/活动值/实践值/已使用） */
         val credits: Map<String, String> = emptyMap(),
+        /**
+         * v0.4.14：从「积分记录」页解析的今日新增星光（只统计今天正数入账）。
+         * null = 积分记录页没抓到/解析失败，界面退回本地日快照 [StarlightDailyStore]。
+         */
+        val todayGain: Int? = null,
     )
 
     private val FIELD_LABELS = listOf(
         "UID", "用户ID", "姓名", "年级", "学校", "专业", "生日", "来自", "个人网站", "血型", "QQ号", "微信号",
     )
     /** v0.4.1：积分明细字段顺序（网页端资料页 ul.user_box 里刚好是这些） */
-    private val CREDIT_LABELS = listOf("社区值", "赞赏值", "职务值", "活动值", "实践值", "已使用")
+    private val CREDIT_LABELS = listOf("社区值", "赞赏值", "职务值", "活动值", "实践值")
 
     /**
      * v0.4.7：多数据源取「精确积分」。
@@ -73,6 +78,55 @@ object ProfileClient {
         null
     }
 
+    /**
+     * v0.4.14：电脑版资料页「统计信息」——手机版资料页有服务端缓存，
+     * 会出现手机版还是旧数字、电脑版/积分记录已是新数字的情况（用户反馈星光值不刷新）。
+     * 这里取电脑版精确值覆盖手机版。
+     */
+    private suspend fun fetchDesktopStats(): Map<String, String> = withContext(Dispatchers.IO) {
+        val labels = listOf("主题", "主题数", "回帖", "回帖数", "积分")
+        runCatching {
+            val html = GenericPageClient.get(
+                "$BASE/home.php?mod=space&do=profile&mobile=no",
+                userAgent = Net.DESKTOP_UA,
+                isolateCookies = true,
+            )
+            val doc = Jsoup.parse(html, "$BASE/home.php?mod=space&do=profile")
+            ProfileCommon.statsFromDoc(doc, labels).mapKeys { (k, _) ->
+                when (k) {
+                    "主题数" -> "主题"
+                    "回帖数" -> "回帖"
+                    else -> k
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    /**
+     * v0.4.14：从「积分记录」页解析：
+     *  - `积分` 最新余额（比资料页刷新更及时）
+     *  - 今日新增星光（按记录日期汇总今天的正数入账，取代本地快照近似）
+     * 返回 null 表示页面没抓到或结构不认识，调用方退回旧逻辑。
+     */
+    private suspend fun fetchCreditInfo(): Pair<Int?, Int?>? = withContext(Dispatchers.IO) {
+        runCatching {
+            val html = GenericPageClient.get(
+                "$BASE/home.php?mod=spacecp&ac=credit",
+                isolateCookies = true,
+            )
+            val doc = Jsoup.parse(html, "$BASE/home.php?mod=spacecp&ac=credit")
+            val points = ProfileCommon.statsFromDoc(doc, listOf("积分"))["积分"]
+                ?.filter { it.isDigit() }?.toIntOrNull()
+                ?: Regex("""积分\s*[:：]?\s*([\d,]+)""").findAll(doc.text())
+                    .mapNotNull { it.groupValues[1].replace(",", "").toIntOrNull() }
+                    .maxOrNull()
+            val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA)
+                .format(java.util.Date())
+            val gain = ProfileCommon.creditTodayGain(doc, today) ?: return@runCatching null
+            points to gain
+        }.getOrNull()
+    }
+
     suspend fun load(): Profile? = withContext(Dispatchers.IO) {
         runCatching {
             val html = GenericPageClient.get(URL)
@@ -93,18 +147,29 @@ object ProfileClient {
             val labels = listOf("主题", "回帖", "积分", "好友", "威望")
             // v0.4.7：先结构化解析（避免整页正则误命中「积分 1」），取不到再退回整页正则
             var stats = ProfileCommon.statsFromDoc(doc, labels).ifEmpty { ProfileCommon.stats(text, labels) }
+            // v0.4.14：手机版资料页有缓存，星光值可能滞后；电脑版统计优先（与「我的资料」同一份数据）
+            val desktopStats = fetchDesktopStats()
+            if (desktopStats.isNotEmpty()) stats = stats + desktopStats
+            // v0.4.14：积分记录页给最新积分 + 今日新增（两个都能拿到时优先用它）
+            val creditInfo = fetchCreditInfo()
+            creditInfo?.first?.let { stats = stats + ("积分" to it.toString()) }
             // v0.4.7：手机版大额积分显示为「1.4万」这类近似值（换算成 14000，与真实 13661 不符）。
             // 只要页面上出现近似单位或积分缺失，就用多数据源取精确值：电脑版资料页 → 积分明细页（电脑/手机）。
             val approximated = Regex("""积分\s*[:：]?\s*[\d.,]+\s*[万千]""").containsMatchIn(text)
-            if (approximated || stats["积分"] == null) {
+            if (stats["积分"] == null || (approximated && desktopStats["积分"] == null && creditInfo?.first == null)) {
                 exactPoints()?.let { stats = stats + ("积分" to it.toString()) }
             }
             val fields = ProfileCommon.fieldsFromBox(doc, text, FIELD_LABELS)
             // v0.4.1：积分明细（社区值/赞赏值/…）也在 ul.user_box 里
             val creditBox = ProfileCommon.boxKv(doc)
-            val credits = CREDIT_LABELS.mapNotNull { label ->
-                creditBox[label]?.takeIf { it.isNotBlank() }?.let { label to it }
-            }.toMap()
+            // v0.4.14：站点把「已使用」改叫「已使用星光值」，两种都兼容
+            val credits = buildMap {
+                CREDIT_LABELS.forEach { label ->
+                    creditBox[label]?.takeIf { it.isNotBlank() }?.let { put(label, it) }
+                }
+                (creditBox["已使用星光值"] ?: creditBox["已使用"])?.takeIf { it.isNotBlank() }
+                    ?.let { put("已使用星光值", it) }
+            }
 
             val entries = doc.select("a[href]").mapNotNull { a ->
                 val href = a.attr("href")
@@ -127,6 +192,7 @@ object ProfileClient {
                 staff = staff,
                 level = level,
                 credits = credits,
+                todayGain = creditInfo?.second,
             )
         }.getOrNull()
     }

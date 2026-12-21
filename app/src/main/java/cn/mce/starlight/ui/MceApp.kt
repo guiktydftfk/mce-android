@@ -798,6 +798,8 @@ fun MceApp() {
                 },
         ) {
         BackHandler(enabled = stack.isNotEmpty() || dest != Dest.Feed) {
+            // v0.4.14：非根页返回时清掉双击退出计时，避免跨页面误退出
+            lastBackAt = 0L
             if (stack.isNotEmpty()) pop() else dest = Dest.Feed
         }
 

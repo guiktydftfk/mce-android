@@ -107,11 +107,13 @@ fun ProfileScreen(
             }
             state = ProfileState.Content(p)
             val pointsTotal = p.stats["积分"]?.filter { it.isDigit() }?.toIntOrNull()
-            todayDelta = if (pointsTotal != null) {
+            // v0.4.14：「今日新增」优先用积分记录页的真实入账；本地快照仅作兜底（同时继续更新快照）
+            val localDelta = if (pointsTotal != null) {
                 cn.mce.starlight.core.StarlightDailyStore.deltaFor(pointsTotal)
             } else {
                 0
             }
+            todayDelta = p.todayGain ?: localDelta
         } catch (e: kotlinx.coroutines.CancellationException) {
             // 组合被重建导致请求取消：保持加载态，交给下一次 LaunchedEffect 重试
             return
@@ -408,7 +410,7 @@ fun ProfileScreen(
     // v0.4.1：点「星光值」查看积分明细（社区值/赞赏值/职务值/活动值/实践值/已使用）
     if (showCredits) {
         val credits = (state as? ProfileState.Content)?.profile?.credits.orEmpty()
-        val order = listOf("社区值", "赞赏值", "职务值", "活动值", "实践值", "已使用")
+        val order = listOf("社区值", "赞赏值", "职务值", "活动值", "实践值", "已使用星光值")
         AlertDialog(
             onDismissRequest = { showCredits = false },
             title = { Text("星光值明细") },

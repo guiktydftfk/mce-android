@@ -900,7 +900,13 @@ fun ThreadDetailScreen(
             }
         }
 
-        ImmersiveTopBar(title = title, modifier = Modifier.align(Alignment.TopStart), onMenu = onMenu)
+        // v0.4.14：正文标题滚出屏幕后，顶栏才显示标题，避免与正文大标题上下重复
+        val showTopTitle = detailListState.firstVisibleItemIndex > 0
+        ImmersiveTopBar(
+            title = if (showTopTitle) title else "",
+            modifier = Modifier.align(Alignment.TopStart),
+            onMenu = onMenu,
+        )
         // v0.4.2：图片大图查看器
                     // v0.4.5：帖内搜索
                     if (showSearch) {

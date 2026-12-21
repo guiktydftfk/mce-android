@@ -93,4 +93,36 @@ class ProfileStatsParseTest {
         assertEquals("23345", stats["积分"])
         assertEquals("172", stats["主题数"])
     }
+
+    /** v0.4.14：积分记录页「今日新增」只汇总今天的正数入账，不含昨天和扣减 */
+    @Test
+    fun creditTodayGain_sumsTodayPositiveOnly() {
+        val html = """
+            <html><body><table>
+              <tr><th>操作</th><th>积分变更</th><th>详情</th><th>变更时间</th></tr>
+              <tr><td>社区签到</td><td>社区值 +2</td><td></td><td>2026-12-21 09:09</td></tr>
+              <tr><td>社区签到</td><td>社区值 +3</td><td></td><td>2026-12-20 11:43</td></tr>
+              <tr><td>帖子被评分</td><td>赞赏值 +5</td><td>帖子标题 2026 版</td><td>2026-12-21 10:00</td></tr>
+              <tr><td>兑换礼品</td><td>已使用星光值 -10</td><td></td><td>2026-12-21 11:00</td></tr>
+            </table></body></html>
+        """.trimIndent()
+        val gain = ProfileCommon.creditTodayGain(org.jsoup.Jsoup.parse(html), "2026-12-21")
+        assertEquals(7, gain)
+    }
+
+    @Test
+    fun creditTodayGain_noRowsReturnsNull() {
+        val html = "<html><body><p>需要登录</p></body></html>"
+        assertNull(ProfileCommon.creditTodayGain(org.jsoup.Jsoup.parse(html), "2026-12-21"))
+    }
+
+    @Test
+    fun creditTodayGain_noEntryTodayReturnsZero() {
+        val html = """
+            <html><body><table>
+              <tr><td>社区签到</td><td>社区值 +3</td><td></td><td>2026-12-20 11:43</td></tr>
+            </table></body></html>
+        """.trimIndent()
+        assertEquals(0, ProfileCommon.creditTodayGain(org.jsoup.Jsoup.parse(html), "2026-12-21"))
+    }
 }
