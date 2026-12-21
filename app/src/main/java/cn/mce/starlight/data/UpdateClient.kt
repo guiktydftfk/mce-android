@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
+import cn.mce.starlight.core.SessionStore
 import cn.mce.starlight.core.SettingsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -92,7 +93,9 @@ object UpdateClient {
         for (manifestUrl in MANIFEST_URLS) {
             val body = httpGet(withTimestamp(manifestUrl)) ?: continue
             anyReachable = true
-            parseManifest(body, current)?.let { return@withContext CheckResult.Available(it) }
+            // v0.4.17：同时考虑正式版与灰度段（之前 parseCanary 从未被调用 → 灰度测试收不到 beta）
+            releaseFromManifest(body, current, SessionStore.uid, SettingsStore.canaryOptIn)
+                ?.let { return@withContext CheckResult.Available(it) }
         }
 
         // 回退 GitHub Releases
@@ -145,6 +148,22 @@ object UpdateClient {
     private fun withTimestamp(url: String): String =
         url + (if (url.contains("?")) "&" else "?") + "t=" + System.currentTimeMillis()
 
+    /**
+     * v0.4.17：解析一份 version.json，返回当前用户应收到的最新更新。
+     * 同时考虑正式版与灰度段（灰度需开启开关且 UID 在白名单），取版本号较大的；
+     * 正式版新版本发布后即使灰度用户也会优先升正式版。
+     */
+    internal fun releaseFromManifest(
+        body: String,
+        currentCode: Int,
+        uid: Int?,
+        canaryOptIn: Boolean,
+    ): Release? = runCatching {
+        val stable = parseManifest(body, currentCode)
+        val canary = parseCanary(body, currentCode, uid, canaryOptIn)
+        listOfNotNull(stable, canary).maxByOrNull { it.versionCode }
+    }.getOrNull()
+
     private fun parseManifest(body: String, currentCode: Int): Release? = runCatching {
         val json = JSONObject(body)
         val code = json.optInt("versionCode", 0)
@@ -159,9 +178,14 @@ object UpdateClient {
         )
     }.getOrNull()
 
-    /** v0.4.7：解析 version.json 的 canary 段（灰度测试） */
-    private fun parseCanary(body: String, currentCode: Int, uid: Int?): Release? = runCatching {
-        if (!SettingsStore.canaryOptIn) return@runCatching null
+    /** v0.4.7：解析 version.json 的 canary 段（灰度测试）；v0.4.17：开关参数化、补 sha256 */
+    private fun parseCanary(
+        body: String,
+        currentCode: Int,
+        uid: Int?,
+        canaryOptIn: Boolean,
+    ): Release? = runCatching {
+        if (!canaryOptIn) return@runCatching null
         if (uid == null || uid <= 0) return@runCatching null
         val json = JSONObject(body)
         val c = json.optJSONObject("canary") ?: return@runCatching null
@@ -178,6 +202,7 @@ object UpdateClient {
             versionCode = code,
             notes = c.optString("notes", ""),
             apkUrl = c.optString("apk").takeIf { it.isNotBlank() },
+            sha256 = c.optString("sha256").takeIf { it.isNotBlank() },
             emergency = c.optBoolean("emergency", false),
             isBeta = true,
         )

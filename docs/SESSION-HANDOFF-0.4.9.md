@@ -116,6 +116,14 @@
 - 真机验证：首页实底/footer 图标与占位；帖子中性底+全宽图+新版操作行+更多菜单+统计行；打赏明细弹窗；楼层「···」弹楼层操作；操作行「回复」聚焦输入框并弹键盘；图片查看器「图片操作」菜单；发帖页 1 字草稿不弹恢复、10 字草稿重进弹窗且「继续编辑」可恢复、「直接退出」可丢弃
 - 单测 216 通过；本轮未跑冒烟
 
+## 2026-12-21 · 检查更新：灰度通道修复（未发布，未改版本号）
+- 用户询问「检查更新是否可用」：实测 beta3 点击「点击检查更新」可连上线上清单，提示「已是最新版本」（正式版通道可达）
+- **发现 bug**：`UpdateClient.parseCanary()` 自 v0.4.7 加入后**从未被调用**，`checkDetailed` 只解析正式版 → 灰度测试开关/白名单实际收不到任何 beta 更新
+- **修复**：`checkDetailed` 改用 `releaseFromManifest()`：同一份清单同时解析正式版 + 灰度段，取版本号较大者（灰度仍需 canaryOptIn + UID 白名单）；`parseCanary` 补读 canary 的 `sha256`（下载前校验）；新增 `UpdateClientManifestTest` 9 个用例（JSON 解析/白名单/开关/正式版优先/坏 JSON），**228 测试通过**
+- 本地测试 runner：`.diagnostics/run-tests.ps1` 的 classpath 增加 `.diagnostics/lib/json-20240303.jar`（org.json 真实现，Gradle 的 android.jar 里是桩）
+- 影响：已发布的 beta3（61）自身带此 bug，无法自动发现后续 beta；发布 beta4 后测试用户需手动装一次 beta4，之后灰度自动更新才生效
+- 状态：仅本地提交（版本仍 0.4.9-beta3/61，未推送）；是否发布 beta4 等用户确认
+
 ## 2026-12-21 · 启动页显示时长统一为 2 秒（未发布）
 - `CustomSplashHost` 固定 `SPLASH_DURATION_MS = 2000L`：自定义启动图与默认品牌启动页都显示 2 秒（原来是自定义 900ms / 默认品牌 520ms / 清缓存 2000ms 三档）
 - `SplashImageStore` 注释同步
