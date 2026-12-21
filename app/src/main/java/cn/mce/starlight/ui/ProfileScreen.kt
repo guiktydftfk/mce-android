@@ -69,7 +69,8 @@ private sealed interface ProfileState {
 
 /**
  * “我的”页（参考鸿蒙版个人资料页）：
- * 头像 + 昵称 + 用户组 → 统计（主题/回帖/积分）→ 资料字段 → 入口列表。
+ * 头像 + 昵称 + 用户组 → 统计（主题/回帖/积分）→ 入口列表。
+ * v0.4.15：底部用户资料字段卡移除，用户信息统一放到「我的资料」页查看。
  */
 @Composable
 @androidx.annotation.OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -336,34 +337,6 @@ fun ProfileScreen(
                         }
                     }
 
-                    // 资料字段
-                    if (p.fields.isNotEmpty()) {
-                        item {
-                            Column(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .background(
-                                        MaterialTheme.colorScheme.surfaceVariant,
-                                        RoundedCornerShape(12.dp),
-                                    )
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                p.fields.entries.forEach { (label, value) ->
-                                    Row(Modifier.fillMaxWidth()) {
-                                        Text(
-                                            displayStatName(label),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.width(72.dp),
-                                        )
-                                        Text(value, style = MaterialTheme.typography.bodySmall)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
                     // 入口
                     if (p.entries.isNotEmpty()) {
                         items(
@@ -464,15 +437,6 @@ private fun staffColor(staff: String): androidx.compose.ui.graphics.Color = when
     staff.contains("\u7ba1\u7406\u5458") -> androidx.compose.ui.graphics.Color(0xFFC62828)
     staff.contains("\u8d85\u7ea7\u7248\u4e3b") -> androidx.compose.ui.graphics.Color(0xFFEF6C00)
     else -> androidx.compose.ui.graphics.Color(0xFF2E7D32)
-}
-
-/**
- * v0.4.0：论坛字段名沿用「积分」，产品对外统一叫「星光值」。
- * 只在显示层改名，解析/提交仍用站点的「积分」字段，避免影响其它逻辑。
- */
-private fun displayStatName(name: String): String = when (name) {
-    "积分" -> "星光值"
-    else -> name
 }
 
 /** v0.4.13：我的页菜单分组（小标题 + 圆角卡片） */
