@@ -98,4 +98,6 @@ dependencies {
     implementation("androidx.profileinstaller:profileinstaller:1.3.1")
 
     testImplementation("junit:junit:4.13.2")
+    // 本地 JVM 单测使用真实 org.json；Android SDK 里的 org.json 是抛异常的 stub
+    testImplementation("org.json:json:20240303")
 }

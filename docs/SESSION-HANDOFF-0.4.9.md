@@ -116,6 +116,13 @@
 - 真机验证：首页实底/footer 图标与占位；帖子中性底+全宽图+新版操作行+更多菜单+统计行；打赏明细弹窗；楼层「···」弹楼层操作；操作行「回复」聚焦输入框并弹键盘；图片查看器「图片操作」菜单；发帖页 1 字草稿不弹恢复、10 字草稿重进弹窗且「继续编辑」可恢复、「直接退出」可丢弃
 - 单测 216 通过；本轮未跑冒烟
 
+## 2026-12-22 · P2 第一批：Gradle 单测工程化 + GitHub Actions CI（未发布）
+- `app/build.gradle.kts` 增加 `testImplementation("org.json:json:20240303")`：本地 JVM 单测使用真实 org.json，避免 Android SDK stub 抛异常
+- 新增 `.github/workflows/android-ci.yml`：push/PR 触发；JDK 17 + Android SDK 35 + Gradle 8.9；执行 `:app:testDebugUnitTest :app:lintDebug`
+- 本机校验：`gradle :app:lintDebug` 通过；自定义 JUnitCore 套件 **253 测试通过**。本机 `:app:testDebugUnitTest` 的 Gradle Test Executor 全部报 `ClassNotFoundException: worker.org.gradle.process.internal.worker.GradleWorkerMain`（GradleWorkerMain 的 jar 在，属于本机 Windows/沙箱环境问题，非测试失败），CI 的 Linux 环境待实际 push/PR 后确认
+- 未使用 Gradle Wrapper（本机生成 wrapper 时访问 services.gradle.org 失败）；CI 通过 `gradle/actions/setup-gradle` 指定 Gradle 8.9
+- P2 待办：拆分超大 Composable（建议从 ThreadDetail 的状态/发送回复逻辑开始）、统一网络层（目前仍主要是 HttpURLConnection，OkHttp 仅 Coil 使用）、发布自动化（版本/清单/归档/签名检查的脚本化）、Compose 稳定性与无障碍等细节
+
 ## 2026-12-22 · P1 第三批：我的回复本地 pending/“刚刚” + ThumbCache 合并写盘（未发布）
 - **我的回复本地 pending**
   - 新增 [PendingMyReplies.kt](mce-android-v034/app/src/main/java/cn/mce/starlight/data/PendingMyReplies.kt)：内存保存 10 分钟，按 uid 隔离；记录 tid、标题、正文、发送前最大 pid
