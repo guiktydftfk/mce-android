@@ -116,6 +116,13 @@
 - 真机验证：首页实底/footer 图标与占位；帖子中性底+全宽图+新版操作行+更多菜单+统计行；打赏明细弹窗；楼层「···」弹楼层操作；操作行「回复」聚焦输入框并弹键盘；图片查看器「图片操作」菜单；发帖页 1 字草稿不弹恢复、10 字草稿重进弹窗且「继续编辑」可恢复、「直接退出」可丢弃
 - 单测 216 通过；本轮未跑冒烟
 
+## 2026-12-22 · P2 第四批：拆分 MceApp（进行中）
+- 更新状态抽到 `MceUpdateController`：更新检查/下载/校验/紧急更新/延后弹窗状态；新增 `MceUpdateLogic` 纯分支判断（3 项单测）→ **268 测试通过**
+- 抽出 `MceDrawerContent`（抽屉玻璃底板、导航菜单、板块分组、拖动高亮/菜单状态）与 `MceUpdateDialogHost`、`MceAppOverlays`（应用内 Toast、开发者留言）
+- MceApp 由 1311 行降至 878 行；启动会话/消息刷新、导航映射仍留在主 Composable
+- release 构建/安装后真机验证：启动正常、抽屉打开正常、抽屉「发帖」导航正常；设置页与更新弹窗本轮未在真机点验（更新逻辑由单测覆盖）
+- 下一步继续：SettingsScreen → PersonalScreens → SearchScreen → PostContent
+
 ## 2026-12-22 · P2 第三批：拆分 NewThreadScreen（进行中）
 - 新增 `NewThreadLogic`（发布校验字段/提示、选项摘要、删除图片时清理 `[attach]`），并补 4 项单测 → **265 测试通过**
 - 抽出 `NewThreadImageGrid`、`NewThreadOptionsSection`、`NewThreadDialogs`（恢复草稿/视频/删除图片/退出确认/@ 面板）、`NewThreadTopBar`

@@ -138,7 +138,7 @@ sealed interface Route {
 }
 
 /** 抽屉一级目的地 */
-private enum class Dest(val label: String) {
+internal enum class Dest(val label: String) {
     Feed("全部最新"),
     Profile("我的"),
     SignIn("签到"),
@@ -190,8 +190,6 @@ fun MceApp() {
     // v0.4.7：旋转导致 Activity 重建时保持当前页面与导航栈（NavMemory 为进程内记忆）
     var dest by remember { mutableStateOf(NavMemory.dest ?: Dest.Feed) }
     // v0.4.1：液态玻璃「高亮框」支持上下拖动切换——拖动时高亮跟随手指，松手后执行对应菜单项
-    var drawerDragIndex by remember { mutableStateOf(-1) }
-    val drawerItemBounds = remember { mutableStateMapOf<Int, ClosedFloatingPointRange<Float>>() }
     var stack by remember { mutableStateOf(NavMemory.stack) }
     // v0.4.11：首页当前导读 tab 放到导航之上——去「我的」再回来仍是原 tab（不再被重置回「最新」）
     var feedView by remember { mutableStateOf(NavMemory.feedView) }
@@ -230,27 +228,13 @@ fun MceApp() {
     var feedTopTick by remember { mutableIntStateOf(0) }
     // v0.4.1：首页各 tab 的滚动状态放在导航之上——从帖子返回时保持当前滚动位置
     val feedListStates = remember { mutableStateMapOf<String, androidx.compose.foundation.lazy.LazyListState>() }
-    // v0.4.1：液态玻璃「重点框」直接拖动（拖动时框跟随手指，松手进入对应菜单）
-    var drawerDragActive by remember { mutableStateOf(false) }
-    var drawerDragDelta by remember { mutableStateOf(0f) }
-    var drawerDragStartTop by remember { mutableStateOf(0f) }
-    var drawerContentTop by remember { mutableStateOf(0f) }
     var showLogin by remember { mutableStateOf(false) }
     // v0.3.7：板块分组默认全部折叠（用户要求「全国交流」保持折叠）
-    var expandedGroups by remember { mutableStateOf(emptySet<String>()) }
-
     val context = LocalContext.current
     var lastBackAt by remember { mutableLongStateOf(0L) }
     androidx.compose.runtime.SideEffect { cn.mce.starlight.core.DiagStats.recordFirstFrameIfNeeded() }
     // v0.4.1：启动后台检查到更新时延后弹窗；以及本次启动进入首页的次数
-    var deferredUpdate by remember { mutableStateOf<UpdateClient.Release?>(null) }
     var feedEnterCount by remember { mutableIntStateOf(0) }
-    var updateRelease by remember { mutableStateOf<UpdateClient.Release?>(null) }
-    // v0.4.9-beta2：低数据流量模式 + 移动网络时暂停下载；置 true 后弹窗显示「仍要下载」
-    var updateBlockedByNetwork by remember { mutableStateOf(false) }
-    var updateDownloading by remember { mutableStateOf(false) }
-    var updateProgress by remember { mutableIntStateOf(0) }
-    var updateError by remember { mutableStateOf<String?>(null) }
     // v0.4.9：开发者留言（每次更新后首次进入显示一次）
     var devLetter by remember { mutableStateOf<cn.mce.starlight.core.DeveloperLetter.Letter?>(null) }
     LaunchedEffect(Unit) {
@@ -270,6 +254,10 @@ fun MceApp() {
             appToast = null
         }
     }
+    // v0.4.28：更新检查/下载/校验状态抽到独立控制器
+    val updateController = remember {
+        MceUpdateController(context, scope) { appToast = it }
+    }
 
     fun openDrawer() {
         drawerEverOpened = true
@@ -281,132 +269,36 @@ fun MceApp() {
         scope.launch { drawerState.open() }
     }
     fun closeDrawer() { scope.launch { drawerState.close() } }
+    // v0.4.28：抽屉只抛出导航目标，dest/stack 的映射仍集中在这里
+    fun navigateDrawer(target: MceDrawerTarget) {
+        when (target) {
+            MceDrawerTarget.Feed -> { dest = Dest.Feed; stack = emptyList() }
+            MceDrawerTarget.Profile -> { dest = Dest.Profile; stack = emptyList() }
+            MceDrawerTarget.SignIn -> { dest = Dest.SignIn; stack = emptyList() }
+            MceDrawerTarget.CallThread -> { dest = Dest.Feed; stack = listOf(Route.Thread(14893, "为星打Call")) }
+            MceDrawerTarget.NewThread -> { dest = Dest.Feed; stack = listOf(Route.Compose(null)) }
+            MceDrawerTarget.DraftBox -> { dest = Dest.Feed; stack = listOf(Route.DraftBox) }
+            MceDrawerTarget.Tasks -> { dest = Dest.Tasks; stack = emptyList() }
+            MceDrawerTarget.SummaryThread -> { dest = Dest.Feed; stack = listOf(Route.Thread(11219, "常用表单汇总")) }
+            MceDrawerTarget.Search -> { dest = Dest.Search; stack = emptyList() }
+            MceDrawerTarget.Ranklist -> { dest = Dest.Ranklist; stack = emptyList() }
+            MceDrawerTarget.Notice -> { dest = Dest.Notice; stack = emptyList() }
+            MceDrawerTarget.Settings -> { dest = Dest.Settings; stack = emptyList() }
+            MceDrawerTarget.FavoriteGroups -> { dest = Dest.Feed; stack = listOf(Route.FavoriteGroups) }
+            MceDrawerTarget.BoardFavorites -> { dest = Dest.Feed; stack = listOf(Route.BoardFavorites) }
+            MceDrawerTarget.RecentThreads -> { dest = Dest.Feed; stack = listOf(Route.RecentThreads) }
+            MceDrawerTarget.FavFeed -> { dest = Dest.Feed; stack = listOf(Route.FavFeed) }
+            MceDrawerTarget.Online -> { dest = Dest.Feed; stack = listOf(Route.Online) }
+            is MceDrawerTarget.Board -> { dest = Dest.Feed; stack = listOf(Route.Board(target.fid, target.name)) }
+        }
+        closeDrawer()
+    }
     fun push(route: Route) { stack = stack + route }
     fun pop() {
         val popped = stack.lastOrNull()
         stack = stack.dropLast(1)
         // v0.4.1：从帖子详情返回列表时回到顶部（其它页面保持原位）
     }
-
-    /** 下载并拉起安装（普通更新与紧急更新共用；紧急更新只是不需要用户先点「立即更新」） */
-    fun startUpdate(release: UpdateClient.Release, force: Boolean = false): Boolean {
-        val url = release.apkUrl
-        if (url.isNullOrBlank()) {
-            updateError = "缺少更新下载地址"
-            updateRelease = release
-            return false
-        }
-        if (updateDownloading) return false
-        // v0.4.9-beta2：低数据流量模式下只在 WiFi / 不计费网络下载（0.4.9 里策略写好了但没接线），
-        // 移动网络时先暂停并把弹窗切到「仍要下载」态，用户可显式覆盖。
-        if (!force && !cn.mce.starlight.core.UpdateNetworkPolicy.canDownloadNow(context)) {
-            updateBlockedByNetwork = true
-            updateError = null
-            updateRelease = release
-            return false
-        }
-        updateBlockedByNetwork = false
-        updateDownloading = true
-        updateError = null
-        updateProgress = 0
-        scope.launch {
-            var file = UpdateClient.download(context, url) { p -> updateProgress = p }
-            if (file == null) {
-                // 备用源：直连 raw.githubusercontent（部分网络可用）
-                val backup = url.replace("https://gh-proxy.com/", "")
-                file = UpdateClient.download(context, backup) { p -> updateProgress = p }
-            }
-            updateDownloading = false
-            if (file != null) {
-                // v0.4.9：清单提供 sha256 时先校验，失败删除并提示
-                val expectedSha = release.sha256
-                if (!expectedSha.isNullOrBlank()) {
-                    val actualSha = UpdateClient.sha256Of(file)
-                    if (!actualSha.equals(expectedSha, ignoreCase = true)) {
-                        runCatchingCancellable { file.delete() }
-                        updateDownloading = false
-                        updateError = "更新包校验失败（SHA-256 不匹配），已删除，请重试"
-                        updateRelease = release
-                        return@launch
-                    }
-                }
-                // v0.4.22：再校验 APK 签名证书必须与当前应用一致；即使清单/镜像被替换，
-                // 也不能把其他签名的安装包交给系统安装器。
-                if (!cn.mce.starlight.core.ApkSignatureVerifier.isSameSignerAsInstalled(context, file)) {
-                    runCatchingCancellable { file.delete() }
-                    updateDownloading = false
-                    updateError = "更新包签名校验失败（与当前应用签名不一致），已删除，请重试"
-                    updateRelease = release
-                    return@launch
-                }
-                updateRelease = null
-                // v0.4.8：vivo/iQOO 的 Super Care 会校验“应用注册”，未注册应用安装时被拦。
-                // 先确保「安装未知应用」权限，并提前提示点「authorize its installation」授权安装。
-                if (!cn.mce.starlight.core.InstallGate.canRequestInstalls(context)) {
-                    cn.mce.starlight.core.InstallGate.openUnknownSourcesSettings(context)
-                    updateRelease = release
-                    appToast = "请先允许「安装未知应用」，再回来点「立即更新」"
-                    return@launch
-                }
-                val started = UpdateClient.install(context, file)
-                if (!started) {
-                    cn.mce.starlight.core.InstallGate.openUnknownSourcesSettings(context)
-                    appToast = if (cn.mce.starlight.core.InstallGate.isVivoDevice) {
-                        cn.mce.starlight.core.InstallGate.vivoInstallHint
-                    } else {
-                        "无法启动安装器，请在系统设置中允许安装未知应用"
-                    }
-                } else if (cn.mce.starlight.core.InstallGate.isVivoDevice) {
-                    // 安装器已拉起，但 vivo 可能随后弹 Super Care 校验 → 提示用户点授权
-                    appToast = cn.mce.starlight.core.InstallGate.vivoInstallHint
-                }
-            } else {
-                updateError = "下载失败，请检查网络后重试"
-                updateRelease = release
-            }
-        }
-        return true
-    }
-
-    fun checkUpdate(silent: Boolean, deferDialog: Boolean = false) {
-        scope.launch {
-            val result = UpdateClient.checkDetailed(context)
-            SettingsStore.markUpdateChecked()
-            when (result) {
-                is UpdateClient.CheckResult.Available -> {
-                    val release = result.release
-                    // v0.3.8 紧急推送：清单标了 emergency 就跳过「是否更新」确认，直接后台下载，
-                    // 下载完自动拉起系统安装器（Android 仍需要用户点一次「安装」）。
-                    // 同一版本只自动处理一次，避免每次启动反复下载/弹安装器。
-                    if (release.emergency && SettingsStore.urgentHandledCode != release.versionCode) {
-                        SettingsStore.markUrgentHandled(release.versionCode)
-                        SettingsStore.clearSnooze()
-                        // v0.4.9-beta2：移动网络 + 低数据模式时不会真的开始下载，别提示「正在下载」
-                        val started = startUpdate(release)
-                        if (started) appToast = "紧急更新 ${release.versionName}：正在自动下载…"
-                    } else if (release.emergency) {
-                        // 该紧急版本已自动处理过：不再重复下载 / 弹安装器
-                    } else if (SettingsStore.isUpdateSnoozed() && silent) {
-                        // 用户暂停了自动检查：自动检查在暂停期内不打扰；
-                        // v0.4.23：手动点「检查更新」仍然展示结果，不被暂停拦截
-                    } else if (deferDialog) {
-                        // v0.4.1：启动后台检查到更新 → 先不弹，记下版本号；
-                        // 等用户「第二次进入首页」或「下次打开软件」时再弹
-                        deferredUpdate = release
-                        SettingsStore.setPendingUpdateCode(release.versionCode)
-                    } else {
-                        SettingsStore.clearPendingUpdate()
-                        updateRelease = release
-                    }
-                }
-                is UpdateClient.CheckResult.Latest ->
-                    if (!silent) appToast = "已是最新版本"
-                is UpdateClient.CheckResult.Failed ->
-                    appToast = result.reason
-            }
-        }
-    }
-
 
     fun refreshSession() {
         scope.launch {
@@ -449,7 +341,7 @@ fun MceApp() {
         kotlinx.coroutines.delay(3000)
         // 上次启动已发现更新 → 本次直接弹；否则本次只后台检查，等用户第二次回到首页再弹
         val hadPending = SettingsStore.pendingUpdateCode > 0
-        checkUpdate(silent = true, deferDialog = !hadPending)
+        updateController.checkUpdate(silent = true, deferDialog = !hadPending)
     }
 
     // v0.4.1：第二次进入首页时弹出延后的更新提示（再次打开软件则由 hadPending 直接弹）
@@ -471,12 +363,8 @@ fun MceApp() {
     LaunchedEffect(dest, stack.size) {
         if (dest == Dest.Feed && stack.isEmpty()) {
             feedEnterCount += 1
-            if (feedEnterCount >= 2) {
-                deferredUpdate?.let { release ->
-                    deferredUpdate = null
-                    SettingsStore.clearPendingUpdate()
-                    updateRelease = release
-                }
+            if (feedEnterCount >= 2 && updateController.promoteDeferred()) {
+                SettingsStore.clearPendingUpdate()
             }
         }
     }
@@ -504,274 +392,13 @@ fun MceApp() {
         drawerContent = drawer@{
             // v0.4.1：首次打开前不合成抽屉内容（省启动首帧的合成开销）
             if (!drawerEverOpened) return@drawer
-            // 只在抽屉自己的作用域里读动画值：抽屉外观逐帧动画不会导致右侧首页列表重组
-            val progress = drawerAnimation.value
-            // 玻璃流光：0→1 的一次性扫过（由 MceApp 顶部的 Animatable 驱动，播完即停），
-            // 映射到 -0.35→1.35 让高光从中偏左扫到右侧消失
-            val sheen = -0.35f + glassSheen.value * 1.7f
-            // v0.4.1：可拖动切换的菜单项（与索引一一对应）
-            val dragActions = listOf<() -> Unit>(
-                { dest = Dest.Feed; stack = emptyList(); closeDrawer() },
-                { dest = Dest.Profile; stack = emptyList(); closeDrawer() },
-                { dest = Dest.SignIn; stack = emptyList(); closeDrawer() },
-                // v0.4.1：打 Call —— 打开「为星打Call」活动任务帖（签到下面）
-                {
-                    dest = Dest.Feed
-                    stack = listOf(Route.Thread(14893, "为星打Call"))
-                    closeDrawer()
-                },
-                { dest = Dest.Feed; stack = listOf(Route.Compose(null)); closeDrawer() },
-                { dest = Dest.Feed; stack = listOf(Route.DraftBox); closeDrawer() },
-                { dest = Dest.Tasks; stack = emptyList(); closeDrawer() },
-                // v0.4.1：常用表单汇总（论坛汇总帖 tid=11219）—— 放在任务中心下面
-                {
-                    dest = Dest.Feed
-                    stack = listOf(Route.Thread(11219, "常用表单汇总"))
-                    closeDrawer()
-                },
-                { dest = Dest.Search; stack = emptyList(); closeDrawer() },
-                { dest = Dest.Ranklist; stack = emptyList(); closeDrawer() },
-                { dest = Dest.Notice; stack = emptyList(); closeDrawer() },
-                { dest = Dest.Settings; stack = emptyList(); closeDrawer() },
+            MceDrawerContent(
+                dest = dest,
+                stack = stack,
+                progressProvider = { drawerAnimation.value },
+                sheenProvider = { glassSheen.value },
+                onNavigate = ::navigateDrawer,
             )
-            fun dragModifierFor(index: Int, isSelected: Boolean): Modifier {
-                if (!isSelected) return Modifier
-                // v0.4.7：长按后拖动才切换菜单，普通上下滑动用于抽屉滚动（大屏列表变长后必需）
-                return Modifier.pointerInput(index) {
-                    detectDragGesturesAfterLongPress(
-                        onDragStart = { offset ->
-                            drawerDragStartTop = drawerItemBounds[index]?.start ?: 0f
-                            drawerDragDelta = offset.y
-                            drawerDragActive = true
-                            drawerDragIndex = index
-                        },
-                        onDrag = { change, dragAmount ->
-                            change.consume()
-                            drawerDragDelta += dragAmount.y
-                            val pointerY = drawerDragStartTop + drawerDragDelta
-                            var best = -1
-                            var bestDist = Float.MAX_VALUE
-                            drawerItemBounds.forEach { (i, range) ->
-                                val center = (range.start + range.endInclusive) / 2f
-                                val dist = kotlin.math.abs(center - pointerY)
-                                if (dist < bestDist) {
-                                    bestDist = dist
-                                    best = i
-                                }
-                            }
-                            if (best >= 0) drawerDragIndex = best
-                        },
-                        onDragEnd = {
-                            val target = drawerDragIndex
-                            drawerDragActive = false
-                            drawerDragDelta = 0f
-                            drawerDragIndex = -1
-                            if (target in dragActions.indices) dragActions[target]()
-                        },
-                        onDragCancel = {
-                            drawerDragActive = false
-                            drawerDragDelta = 0f
-                            drawerDragIndex = -1
-                        },
-                    )
-                }
-            }
-            @Composable
-            fun DrawerEntry(index: Int, label: String, selected: Boolean) {
-                // v0.4.13：菜单项加图标；两个硬编码帖子入口加副标题说明
-                val entryIcon = when (index) {
-                    0 -> Icons.Filled.Home
-                    1 -> Icons.Filled.Person
-                    2 -> Icons.Filled.CheckCircle
-                    3 -> Icons.Filled.Call
-                    4 -> Icons.Filled.Edit
-                    5 -> Icons.Filled.List
-                    6 -> Icons.Filled.Star
-                    7 -> Icons.Filled.List
-                    8 -> Icons.Filled.Search
-                    9 -> Icons.Filled.Star
-                    10 -> Icons.Filled.Notifications
-                    11 -> Icons.Filled.Settings
-                    else -> null
-                }
-                DrawerItem(
-                    label = label,
-                    // 拖动时由浮层画高亮，条目只负责加粗
-                    selected = (drawerDragIndex == index) || (selected && !drawerDragActive),
-                    showHighlight = !drawerDragActive && selected,
-                    sheen = sheen,
-                    icon = entryIcon,
-                    subtitle = when (index) {
-                        3 -> "活动帖 · 为星打Call"
-                        7 -> "论坛常用汇总帖"
-                        else -> null
-                    },
-                    onClick = { dragActions[index]() },
-                    modifier = Modifier
-                        .onGloballyPositioned { coords ->
-                            val bounds = coords.boundsInRoot()
-                            drawerItemBounds[index] = bounds.top..bounds.bottom
-                        }
-                        .then(dragModifierFor(index, selected)),
-                )
-            }            // v0.3.7 液态玻璃抽屉：半透明玻璃底板 + 白色高光/主题色底光（随呼出淡入）+ 玻璃边缘
-            Box(
-                Modifier
-                    .fillMaxHeight()
-                    // v0.4.7：侧边栏最多占屏幕一半（小屏自动收窄，宽屏最多 340dp），不影响栏目名完整显示
-                    // v0.4.7：侧边栏占屏幕 60%（上限 90%），随屏幕宽度自适应，保证各机型视觉一致
-                    .width(
-                        minOf(
-                            androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * 0.6f,
-                            androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * 0.9f,
-                        ).dp,
-                    ),
-            ) {
-                ModalDrawerSheet(
-                    modifier = Modifier.fillMaxSize(),
-                    drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
-                    drawerContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.84f),
-                    drawerTonalElevation = 0.dp,
-                ) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .onGloballyPositioned { drawerContentTop = it.boundsInRoot().top },
-                    ) {
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            Color.White.copy(alpha = 0.14f * progress),
-                                            Color.Transparent,
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.12f * progress),
-                                        ),
-                                    ),
-                                ),
-                        )
-                        Column(
-                            Modifier
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState()),
-                        ) {
-                            // v0.4.7：抽屉头部抽到 DrawerContent.kt
-                            DrawerHeader(SessionStore.isLoggedIn, SessionStore.username)
-
-                            DrawerSection("导航")
-            DrawerEntry(0, "全部最新", dest == Dest.Feed && stack.isEmpty())
-                            DrawerEntry(1, "我的", dest == Dest.Profile)
-                            // v0.3.7：签到入口提到「我的」下方（用户要求调整菜单顺序）
-                            DrawerEntry(2, "签到", dest == Dest.SignIn)
-                            // v0.4.1：打 Call 入口（签到下面）
-                            DrawerEntry(3, "打Call", false)
-
-                            HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                            // v0.4.7：板块分组抽到 DrawerContent.kt
-                            DrawerBoardsSection(
-                                groups = Boards.groups,
-                                expanded = expandedGroups,
-                                selectedFid = (stack.firstOrNull() as? Route.Board)?.fid,
-                                sheen = sheen,
-                                onToggle = { g ->
-                                    expandedGroups = if (g in expandedGroups) expandedGroups - g else expandedGroups + g
-                                },
-                                onSelect = { board ->
-                                    dest = Dest.Feed
-                                    stack = listOf(Route.Board(board.fid, board.name))
-                                    closeDrawer()
-                                },
-                            )
-
-                            HorizontalDivider(Modifier.padding(vertical = 6.dp))
-
-                            DrawerSection("创作与管理")
-                            DrawerEntry(4, "发帖", false)
-                            DrawerEntry(
-                                5,
-                                "草稿箱" + if (cn.mce.starlight.core.DraftStore.drafts.isEmpty()) "" else "（${cn.mce.starlight.core.DraftStore.drafts.size}）",
-                                false,
-                            )
-                            DrawerEntry(6, "任务中心", dest == Dest.Tasks)
-                            DrawerEntry(7, "常用表单汇总", false)
-                            // v0.4.5：收藏板块管理
-                            // v0.4.6：收藏分组/备注
-                            DrawerItem(label = "收藏分组", selected = false, sheen = sheen, icon = Icons.Filled.Star) {
-                                dest = Dest.Feed
-                                stack = listOf(Route.FavoriteGroups)
-                                closeDrawer()
-                            }
-                            DrawerItem(label = "收藏板块", selected = false, sheen = sheen, icon = Icons.Filled.Star) {
-                                dest = Dest.Feed
-                                stack = listOf(Route.BoardFavorites)
-                                closeDrawer()
-                            }
-                            // v0.4.4：最近浏览（放在常用表单下面）
-                            DrawerItem(label = "最近浏览", selected = false, sheen = sheen, icon = Icons.Filled.List) {
-                                dest = Dest.Feed
-                                stack = listOf(Route.RecentThreads)
-                                closeDrawer()
-                            }
-                            // v0.4.8：关注板块聚合（收藏板块新帖）
-                            DrawerItem(label = "关注板块", selected = false, sheen = sheen, icon = Icons.Filled.Favorite) {
-                                dest = Dest.Feed
-                                stack = listOf(Route.FavFeed)
-                                closeDrawer()
-                            }
-                            DrawerSection("更多")
-                            DrawerEntry(8, "搜索", dest == Dest.Search)
-                            DrawerEntry(9, "排行榜", dest == Dest.Ranklist)
-                            // v0.4.8：在线会员
-                            DrawerItem(label = "在线会员", selected = false, sheen = sheen, icon = Icons.Filled.Person) {
-                                dest = Dest.Feed
-                                stack = listOf(Route.Online)
-                                closeDrawer()
-                            }
-                            DrawerEntry(10, "消息提醒", dest == Dest.Notice)
-                            DrawerEntry(11, "设置", dest == Dest.Settings)
-                        }
-                        // v0.4.1：拖动时由这个浮层绘制「重点框」，直接跟手移动（条目自身不再画高亮）
-                        if (drawerDragActive && drawerDragIndex >= 0) {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp)
-                                    .height(56.dp)
-                                    .offset {
-                                        IntOffset(
-                                            x = 0,
-                                            y = (drawerDragStartTop + drawerDragDelta - drawerContentTop).toInt(),
-                                        )
-                                    }
-                                    .clip(RoundedCornerShape(28.dp))
-                                    .background(
-                                        Brush.linearGradient(
-                                            listOf(
-                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.42f),
-                                                Color.White.copy(alpha = 0.16f),
-                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                                            ),
-                                            start = Offset(1600f * sheen - 300f, 0f),
-                                            end = Offset(1600f * sheen + 500f, 420f),
-                                        ),
-                                    )
-                                    .border(1.dp, Color.White.copy(alpha = 0.38f), RoundedCornerShape(28.dp)),
-                            )
-                        }
-                    }
-                }
-                // 玻璃边缘高光（无指针输入，不影响点击）
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .border(
-                            width = 1.dp,
-                            color = Color.White.copy(alpha = 0.20f * progress),
-                            shape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
-                        ),
-                )
-            }
         },
         // API<31 没有 RenderEffect，模糊无效 → 用更深的遮罩保证「焦点转移」观感
         scrimColor = Color.Black.copy(
@@ -1154,7 +781,7 @@ fun MceApp() {
 
                 Dest.Settings -> SettingsScreen(
                     onMenu = ::openDrawer,
-                    onCheckUpdate = { checkUpdate(silent = false) },
+                    onCheckUpdate = { updateController.checkUpdate(silent = false) },
                     onOpenCacheManager = { push(Route.CacheManager) },
                     onOpenCrashLogs = { push(Route.CrashLogs) },
                     onLogin = { showLogin = true },
@@ -1200,34 +827,10 @@ fun MceApp() {
         // v0.3.9：应用内提示条（替代系统 Toast）——左侧放应用图标「小胖星」，右侧文案，
         // 圆角 Surface 与主题一致；2.6s 后由 appToast 的 LaunchedEffect 自动清空。
         appToast?.let { msg ->
-            androidx.compose.foundation.layout.Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(start = 16.dp, end = 16.dp, bottom = 96.dp)
-                    .background(
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.97f),
-                        RoundedCornerShape(20.dp),
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = Color.White.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(20.dp),
-                    )
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.ic_brand_star),
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    msg,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
+            MceAppToast(
+                message = msg,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
     }
 
@@ -1252,50 +855,14 @@ fun MceApp() {
         )
     }
 
-            devLetter?.let { letter ->
-                androidx.compose.material3.AlertDialog(
-                    onDismissRequest = { devLetter = null },
-                    title = { androidx.compose.material3.Text("开发者留言") },
-                    text = {
-                        androidx.compose.material3.Text(
-                            letter.body,
-                            style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
-                        )
-                    },
-                    confirmButton = {
-                        androidx.compose.material3.TextButton(onClick = { devLetter = null }) {
-                            androidx.compose.material3.Text("知道了")
-                        }
-                    },
-                )
-            }
-
-    updateRelease?.let { release ->
-        UpdateDialog(
-            release = release,
-            emergency = release.emergency,
-            downloading = updateDownloading,
-            progress = updateProgress,
-            downloadError = updateError,
-            vivoHint = cn.mce.starlight.core.InstallGate.isVivoDevice,
-            installPermissionMissing = !cn.mce.starlight.core.InstallGate.canRequestInstalls(context),
-            onOpenInstallSettings = {
-                cn.mce.starlight.core.InstallGate.openUnknownSourcesSettings(context)
-            },
-            onUpdate = { startUpdate(release) },
-            networkBlocked = updateBlockedByNetwork,
-            onForceDownload = { startUpdate(release, force = true) },
-            onSnooze = {
-                SettingsStore.snoozeUpdates(7)
-                updateRelease = null
-                updateBlockedByNetwork = false
-            },
-            onDismiss = {
-                updateRelease = null
-                updateBlockedByNetwork = false
-            },
+    devLetter?.let { letter ->
+        DeveloperLetterDialog(
+            letter = letter,
+            onDismiss = { devLetter = null },
         )
     }
+
+    MceUpdateDialogHost(controller = updateController)
 }
 
 /**
