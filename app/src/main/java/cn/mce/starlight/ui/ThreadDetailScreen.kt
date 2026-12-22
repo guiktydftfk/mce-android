@@ -315,43 +315,19 @@ fun ThreadDetailScreen(
                 if (gen != requestGen) return@onSuccess
                 cn.mce.starlight.data.FormhashStore.seed(d.formhash)
                 val existing = (state as? DetailState.Content)?.detail
-                val merged = if (existing != null && targetPage > 1) {
-                    val seen = existing.posts.mapTo(HashSet()) { it.pid }
-                    // v0.4.2：同样保留详情级字段（评分等）
-                    existing.copy(
-                        posts = existing.posts + d.posts.filterNot { it.pid in seen },
-                        page = d.page,
-                        hasNextPage = d.hasNextPage,
-                    )
-                } else if (existing != null) {
-                    // v0.4.7：刷新（第 1 页重载）时保留手机模板不渲染的详情级字段，
-                    // 否则评分/赞赏卡片与阅读数会在下拉刷新后消失
-                    d.copy(
-                        ratings = d.ratings ?: existing.ratings,
-                        views = d.views ?: existing.views,
-                        rewardCount = d.rewardCount ?: existing.rewardCount,
-                    )
+                val merged = if (targetPage > 1 && existing != null) {
+                    ThreadDetailLogic.mergeMoreDetail(existing, d)
                 } else {
-                    d
+                    ThreadDetailLogic.mergeRefreshedDetail(existing, d)
                 }
                 // v0.4.9-beta2：服务端还没索引到的新回复继续保留在末尾，避免「刚发的回复一刷新就消失」
-                // v0.4.19：先从列表里剔掉本地占位（负 pid），只拿服务端楼层做合并判断，
-                // 避免把上一轮的本地占位误当“服务端已返回”，或在后续页加载时重复追加。
-                val serverPosts = merged.posts.filter { it.pid > 0 }
-                val stillPending = cn.mce.starlight.data.LocalReplyMerge.stillPending(
-                    pendingLocalReplies,
-                    serverPosts,
-                    pendingLocalBaselines,
+                val reconciled = ThreadDetailLogic.reconcilePendingReplies(
+                    merged.posts, pendingLocalReplies, pendingLocalBaselines,
                 )
-                pendingLocalReplies = stillPending
-                if (pendingLocalBaselines.isNotEmpty()) {
-                    pendingLocalBaselines = pendingLocalBaselines.filterKeys { id ->
-                        stillPending.any { it.pid == id }
-                    }
-                }
-                val finalPosts = if (stillPending.isEmpty()) serverPosts else serverPosts + stillPending
-                state = if (finalPosts.isEmpty()) DetailState.Error("没有解析到楼层内容")
-                else DetailState.Content(merged.copy(posts = finalPosts))
+                pendingLocalReplies = reconciled.pendingReplies
+                pendingLocalBaselines = reconciled.baselines
+                state = if (reconciled.posts.isEmpty()) DetailState.Error("没有解析到楼层内容")
+                else DetailState.Content(merged.copy(posts = reconciled.posts))
             }
             .onFailure { e ->
                 // v0.4.4：失败原因记入诊断日志（自检报告可见），不再静默吞掉
@@ -397,21 +373,14 @@ fun ThreadDetailScreen(
                         // v0.4.2：保留详情级字段（评分/fid…）——旧写法从「下一页」对象 copy 会丢掉这些字段
                         // v0.4.19：后续页里可能终于出现刚发的回复 → 这里也合并一次，及时清掉本地占位
                         val mergedPosts = cur.posts + fresh
-                        val serverPosts = mergedPosts.filter { it.pid > 0 }
-                        val stillPending = cn.mce.starlight.data.LocalReplyMerge.stillPending(
-                            pendingLocalReplies,
-                            serverPosts,
-                            pendingLocalBaselines,
+                        val reconciled = ThreadDetailLogic.reconcilePendingReplies(
+                            mergedPosts, pendingLocalReplies, pendingLocalBaselines,
                         )
-                        pendingLocalReplies = stillPending
-                        if (pendingLocalBaselines.isNotEmpty()) {
-                            pendingLocalBaselines = pendingLocalBaselines.filterKeys { id ->
-                                stillPending.any { it.pid == id }
-                            }
-                        }
+                        pendingLocalReplies = reconciled.pendingReplies
+                        pendingLocalBaselines = reconciled.baselines
                         state = DetailState.Content(
                             cur.copy(
-                                posts = serverPosts + stillPending,
+                                posts = reconciled.posts,
                                 page = d.page,
                                 hasNextPage = d.hasNextPage,
                             ),
@@ -909,10 +878,9 @@ fun ThreadDetailScreen(
                     }
                 }
                 // v0.4.8：只看楼主 / 只看某作者 / 倒序浏览
-                var shownPosts = s.detail.posts
-                if (opOnly) shownPosts = shownPosts.filter { it.isOp }
-                onlyAuthor?.let { a -> shownPosts = shownPosts.filter { it.author == a } }
-                if (reverseOrder) shownPosts = shownPosts.reversed()
+                val shownPosts = ThreadDetailLogic.filterPostsForDisplay(
+                    s.detail.posts, opOnly, onlyAuthor, reverseOrder,
+                )
                 // v0.4.9.1：主题帖与回复分开呈现——回复计数用于「全部回复 · N」分节标题
                 val replyCount = shownPosts.count { !it.isOp }
                 itemsIndexed(shownPosts, key = { _, post -> post.pid }) { idx, post ->
@@ -1284,24 +1252,12 @@ fun ThreadDetailScreen(
             val fid = d.fid ?: return
             sending = true
             val aids = replyImages.map { it.second }
-            val message = buildString {
-                val body = replyText.text.trim()
-                replyTo?.let { target ->
-                    val quoteBody = target.contentText.trim().replace("\n", " ").take(300)
-                    val quoteTime = target.dateText ?: target.floorLabel ?: ""
-                    append("[quote][size=2][url=forum.php?mod=redirect&goto=findpost&pid=")
-                    append(target.pid)
-                    append("&ptid=").append(tid)
-                    append("][color=#999999]").append(target.author).append(" 发表于 ")
-                    append(quoteTime).append("[/color][/url][/size]")
-                    append(quoteBody).append("[/quote]\n")
-                }
-                if (body.isNotEmpty()) append(body)
-                aids.forEach { aid ->
-                    if (isNotEmpty()) append('\n')
-                    append("[attach]").append(aid).append("[/attach]")
-                }
-            }
+            val message = ThreadDetailLogic.buildReplyMessage(
+                tid = tid,
+                body = replyText.text.trim(),
+                replyTo = replyTo,
+                aids = aids,
+            )
             scope.launch {
                 // v0.4.8：弱网失败自动重试一次（仅网络类错误）
                 var r = PostActions.reply(tid, fid, message, replyTo?.pid, aids = aids)
@@ -1339,18 +1295,13 @@ fun ThreadDetailScreen(
                         if (myPlain.isNotBlank() && lastPost != null) {
                             val localPid = -System.currentTimeMillis().toInt()
                             val basePid = myBasePid
-                            val local = lastPost.copy(
-                                pid = localPid,
-                                uid = cn.mce.starlight.core.SessionStore.uid,
-                                author = "我",
-                                avatarUrl = cn.mce.starlight.core.SessionStore.avatarUrl,
-                                contentHtml = "",
-                                contentText = myPlain,
-                                images = myBlocks.filterIsInstance<ContentBlock.Image>().map { it.url },
+                            val local = ThreadDetailLogic.buildOptimisticReplyPost(
+                                lastPost = lastPost,
+                                plain = myPlain,
                                 blocks = myBlocks,
-                                floorLabel = "刚刚",
-                                dateText = "刚刚",
-                                isOp = false,
+                                uid = cn.mce.starlight.core.SessionStore.uid,
+                                avatarUrl = cn.mce.starlight.core.SessionStore.avatarUrl,
+                                localPid = localPid,
                             )
                             pendingLocalReplies = pendingLocalReplies + local
                             pendingLocalBaselines = pendingLocalBaselines + (localPid to basePid)
