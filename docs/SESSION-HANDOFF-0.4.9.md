@@ -116,6 +116,16 @@
 - 真机验证：首页实底/footer 图标与占位；帖子中性底+全宽图+新版操作行+更多菜单+统计行；打赏明细弹窗；楼层「···」弹楼层操作；操作行「回复」聚焦输入框并弹键盘；图片查看器「图片操作」菜单；发帖页 1 字草稿不弹恢复、10 字草稿重进弹窗且「继续编辑」可恢复、「直接退出」可丢弃
 - 单测 216 通过；本轮未跑冒烟
 
+## 2026-12-22 · P2 第六批：拆分 PersonalScreens 为单屏文件（进行中）
+- 删除 785 行的 `PersonalScreens.kt`，拆成：
+  - `PersonalUiCommon.kt`（PState、topPadding）
+  - `MyThreadsScreen.kt`（121 行）
+  - `MyRepliesScreen.kt`（237 行）
+  - `FavoritesScreen.kt`（198 行）
+  - `NoticesScreen.kt`（386 行，含 NoticeRow 与进程内页签/私信缓存变量）
+- 纯文件/状态边界重排，未改逻辑；268 项单测通过；release 构建/安装成功，真机可打开消息中心
+- 下一步继续：SearchScreen、PostContent（以及 SettingsScreen 剩余可选区段）
+
 ## 2026-12-22 · P2 第五批：拆分 SettingsScreen（进行中）
 - 抽出 `SettingsAppearanceSection`（大屏布局、明暗模式、定时深色、字体/正文字号、背景图、启动页首图及其本地状态/选图器）
 - 抽出 `SettingsUpdateSection`（检查更新、灰度开关、beta 回滚、暂停自动检查及其本地回滚状态）
