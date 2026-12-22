@@ -145,6 +145,8 @@ fun MyRepliesScreen(
     var currentPage by remember { mutableStateOf(1) }
     var hasMore by remember { mutableStateOf(false) }
     var loadingMore by remember { mutableStateOf(false) }
+    // v0.4.25：刚发出的回复先在本地显示“刚刚”，服务端索引后由 remaining() 清除
+    var pendingReplies by remember { mutableStateOf<List<PersonalClient.ReplyItem>>(emptyList()) }
 
     suspend fun load(showLoading: Boolean = true) {
         val gen = ++loadGen
@@ -156,6 +158,7 @@ fun MyRepliesScreen(
                 state = PState.Content(it.items)
                 currentPage = 1
                 hasMore = it.hasMore
+                pendingReplies = cn.mce.starlight.data.PendingMyReplies.remaining(it.items)
             }
             .onFailure { e ->
                 if (!showLoading && state is PState.Content) {
@@ -184,7 +187,9 @@ fun MyRepliesScreen(
         result
             .onSuccess { page ->
                 val current = (state as? PState.Content)?.items.orEmpty()
-                state = PState.Content(PersonalClient.mergeReplyPages(current, page.items))
+                val merged = PersonalClient.mergeReplyPages(current, page.items)
+                state = PState.Content(merged)
+                pendingReplies = cn.mce.starlight.data.PendingMyReplies.remaining(merged)
                 currentPage = next
                 hasMore = page.hasMore && page.items.isNotEmpty()
             }
@@ -198,6 +203,9 @@ fun MyRepliesScreen(
         loadingMore = false
     }
     LaunchedEffect(Unit) { load() }
+    val pendingTids = pendingReplies.mapTo(HashSet()) { it.tid }
+    val displayItems = pendingReplies +
+        ((state as? PState.Content)?.items.orEmpty().filterNot { it.tid in pendingTids })
     Box(Modifier.fillMaxSize()) {
         // v0.4.21：支持下拉刷新（按最新回复 pid 倒序，见 PersonalClient.parseMyReplies）
         androidx.compose.material3.pulltorefresh.PullToRefreshBox(
@@ -222,9 +230,9 @@ fun MyRepliesScreen(
                 contentPadding = PaddingValues(top = topPadding() + 64.dp, bottom = 100.dp, start = 14.dp, end = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (s.items.isEmpty()) { item { EmptyHint("还没有回复过帖子") } }
-                items(s.items.size, key = { i -> "${s.items[i].tid}-$i" }) { i ->
-                    val item = s.items[i]
+                if (displayItems.isEmpty()) { item { EmptyHint("还没有回复过帖子") } }
+                items(displayItems.size, key = { i -> "${displayItems[i].tid}-$i" }) { i ->
+                    val item = displayItems[i]
                     Column(
                         Modifier
                             .fillMaxWidth()

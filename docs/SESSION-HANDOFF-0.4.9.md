@@ -116,6 +116,19 @@
 - 真机验证：首页实底/footer 图标与占位；帖子中性底+全宽图+新版操作行+更多菜单+统计行；打赏明细弹窗；楼层「···」弹楼层操作；操作行「回复」聚焦输入框并弹键盘；图片查看器「图片操作」菜单；发帖页 1 字草稿不弹恢复、10 字草稿重进弹窗且「继续编辑」可恢复、「直接退出」可丢弃
 - 单测 216 通过；本轮未跑冒烟
 
+## 2026-12-22 · P1 第三批：我的回复本地 pending/“刚刚” + ThumbCache 合并写盘（未发布）
+- **我的回复本地 pending**
+  - 新增 [PendingMyReplies.kt](mce-android-v034/app/src/main/java/cn/mce/starlight/data/PendingMyReplies.kt)：内存保存 10 分钟，按 uid 隔离；记录 tid、标题、正文、发送前最大 pid
+  - ThreadDetail 回帖成功后写入 pending；MyReplies 加载/刷新/加载更多时把 pending 条目置顶显示，`time="刚刚"`，并隐藏服务端同主题的旧条目
+  - 服务端同主题出现 pid 大于发送前基线且正文匹配（支持服务端“...”截断前缀）后自动移除；过期或换号/退出也会清理（`SessionStore.clearAccountCaches` 中清理）
+  - 服务端移动页面本身不提供回复时间：已有服务端条目无法显示绝对时间；仅本地 pending 显示“刚刚”
+- **ThumbCache 合并写盘**
+  - `ThumbCache` 的 SharedPreferences 整份重写改为 2 秒防抖 + 单线程调度写盘；连续多张缩略图只合并写一次，`clear()` 取消挂起写盘
+  - 仍可能丢失最后 2 秒内新写入的缩略图 URL（纯缓存，可接受）
+- 单测：`PendingMyRepliesTest` +4 → **253 测试通过**
+- 真机验证（release 安装后）：冷启动、我的回复列表打开正常；本地 pending 依赖真实回帖后呈现，本轮没有发公开回复，由单测覆盖；ThumbCache 合并写盘未做定量测量
+- 至此 P1 清单中的可代码项已完成；P0 签名密钥轮换仍按用户要求跳过
+
 ## 2026-12-22 · P1 第二批：我的回复分页加载 + 图片上传网络重试（未发布）
 - **我的回复分页**
   - `PersonalClient.loadMyRepliesPage(page)`：第 1 页沿用原 URL；第 2 页起按论坛“加载更多”链接的参数使用 `order=dateline`；`ReplyPage(items, hasMore)` 用页面底部 `a.morelink` 判断是否还有下一页

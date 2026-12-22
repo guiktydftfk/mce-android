@@ -1322,11 +1322,23 @@ fun ThreadDetailScreen(
                     val myBlocks = cn.mce.starlight.data.LocalReplyMerge.previewBlocks(myText)
                     val myPlain = myBlocks.filterIsInstance<ContentBlock.Text>()
                         .joinToString("\n") { it.text }.trim()
+                    val myDetail = (state as? DetailState.Content)?.detail
+                    val myBasePid = myDetail?.posts?.filter { it.pid > 0 }?.maxOfOrNull { it.pid } ?: 0
+                    // v0.4.25：先记到本地 pending，进入“我的回复”时立即显示“刚刚”，
+                    // 服务端索引到新回复（pid 超过基线且正文匹配）后自动移除。
+                    if (myPlain.isNotBlank()) {
+                        cn.mce.starlight.data.PendingMyReplies.record(
+                            tid = tid,
+                            title = myDetail?.title?.takeIf { it.isNotBlank() } ?: fallbackTitle,
+                            content = myPlain,
+                            baselinePid = myBasePid,
+                        )
+                    }
                     (state as? DetailState.Content)?.let { st ->
                         val lastPost = st.detail.posts.lastOrNull()
                         if (myPlain.isNotBlank() && lastPost != null) {
                             val localPid = -System.currentTimeMillis().toInt()
-                            val basePid = st.detail.posts.filter { it.pid > 0 }.maxOfOrNull { it.pid } ?: 0
+                            val basePid = myBasePid
                             val local = lastPost.copy(
                                 pid = localPid,
                                 uid = cn.mce.starlight.core.SessionStore.uid,

@@ -106,6 +106,7 @@ object SessionStore {
         FavUpdateStore.clear()
         MessageCenter.reset()
         PmReadStore.clear()
+        cn.mce.starlight.data.PendingMyReplies.clear()
     }
 
     private fun hasLogoutEvidence(html: String): Boolean =
