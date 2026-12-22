@@ -161,69 +161,25 @@ fun NewThreadScreen(
     val draft: Draft? = activeDraft
 
     // 发帖默认板块固定为「综合交流」；从板块页进入时用传入的 fid
-    var selectedFid by remember { mutableStateOf(draft?.fid ?: initialFid ?: Boards.default.fid) }
-    var expandedBoardGroups by remember { mutableStateOf(setOf("全国交流")) }
-    var boardExpanded by remember { mutableStateOf(false) }
     // v0.4.10：分类已前置为标题下方的 Chip 组；这里保留草稿里恢复的 categoryId
-    var restoredCategoryId by remember { mutableStateOf(draft?.categoryId ?: "") }
 
     // 页签：帖子 / 投票
-    var pollMode by remember { mutableStateOf(draft?.pollMode ?: false) }
 
-    var categories by remember { mutableStateOf(emptyList<PostActions.Category>()) }
-    var selectedCategory by remember { mutableStateOf<PostActions.Category?>(null) }
-    var loadingForm by remember { mutableStateOf(false) }
-    var reloadTick by remember { mutableStateOf(0) }
-    var formError by remember { mutableStateOf<String?>(null) }
     // v0.4.13：分类未选不再一进页就标红，校验失败后才红
-    var categoryError by remember { mutableStateOf(false) }
 
-    var subject by remember { mutableStateOf(draft?.title ?: "") }
-    var contentField by remember { mutableStateOf(TextFieldValue(draft?.content ?: "")) }
-    var sending by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
 
     // 投票字段
-    var pollOptions by remember { mutableStateOf(draft?.pollOptions ?: "") }
-    var maxChoices by remember { mutableStateOf(draft?.maxChoices ?: "") }
-    var expireDays by remember { mutableStateOf(draft?.expireDays ?: "") }
-    var resultVisible by remember { mutableStateOf(draft?.resultVisible ?: false) }
-    var publicVoters by remember { mutableStateOf(draft?.publicVoters ?: false) }
 
     // extra options
-    var hiddenReplies by remember { mutableStateOf(draft?.hiddenReplies ?: false) }
-    var orderType by remember { mutableStateOf(draft?.orderType ?: false) }
-    var noticeAuthor by remember { mutableStateOf(draft?.noticeAuthor ?: true) }
-    var useSign by remember { mutableStateOf(draft?.useSign ?: true) }
-    var disableSmiley by remember { mutableStateOf(draft?.disableSmiley ?: false) }
-    var parseUrlOff by remember { mutableStateOf(draft?.parseUrlOff ?: false) }
-    var creditTimes by remember { mutableStateOf(draft?.creditTimes ?: "") }
-    var creditValue by remember { mutableStateOf(draft?.creditValue ?: "") }
     // 草稿 id：从草稿箱进入时带上，发布成功或重新保存时复用
-    var draftId by remember { mutableStateOf(draft?.id) }
-    var draftTip by remember { mutableStateOf<String?>(null) }
     // v0.4.10：草稿保存状态（顶部显示：保存中… / 已保存 HH:mm / 保存失败）
-    var saveState by remember { mutableStateOf("") }
 
     // v0.4.10：图片附件（九宫格：上传中/完成/失败重试），替代原来的小缩略图行
-    val images = remember { mutableStateListOf<ComposeImage>() }
-    var nextImageKey by remember { mutableStateOf(0L) }
-    var pendingDeleteImage by remember { mutableStateOf<ComposeImage?>(null) }
     // v0.3.10：颜色选择器 / 退出提醒
-    var showColorPicker by remember { mutableStateOf(false) }
-    var showExitConfirm by remember { mutableStateOf(false) }
     // v0.4.0：独立的发帖预览页（非实时）
-    var showPreview by remember { mutableStateOf(false) }
     // v0.4.8：底部「更多工具」展开状态
-    var showMoreTools by remember { mutableStateOf(false) }
     // v0.4.0：选区跟踪（工具栏/弹窗失焦后仍能作用于原选区）+ 视频插入
-    var lastSelection by remember { mutableStateOf(androidx.compose.ui.text.TextRange(0, 0)) }
-    var lastSelectionTextLen by remember { mutableStateOf(-1) }
     // v0.4.1：最近一次光标位置（点工具栏时输入框失焦，光标可能被重置为 0）
-    var lastCursor by remember { mutableStateOf(0) }
-    var pendingColorSelection by remember { mutableStateOf<androidx.compose.ui.text.TextRange?>(null) }
-    var showVideoDialog by remember { mutableStateOf(false) }
-    var videoUrl by remember { mutableStateOf("") }
 
     // v0.4.10：焦点/滚动定位（发布校验失败时定位到对应输入项）
     val titleFocus = remember { FocusRequester() }
@@ -232,13 +188,24 @@ fun NewThreadScreen(
     val categoryBiv = remember { BringIntoViewRequester() }
     val bodyBiv = remember { BringIntoViewRequester() }
     val pollBiv = remember { BringIntoViewRequester() }
+    // v0.4.30：状态与编辑/保存/发布逻辑集中到状态持有者
+    val ui = remember {
+        NewThreadUiState(
+            context = context,
+            scope = scope,
+            initialDraft = entryDraft,
+            initialFid = initialFid,
+            pageScroll = pageScroll,
+            bodyFocus = bodyFocus,
+            bodyBiv = bodyBiv,
+            pollFocus = pollFocus,
+            pollBiv = pollBiv,
+            onDraftSaved = onDraftSaved,
+            onPosted = onPosted,
+        )
+    }
+    with(ui) {
     // v0.4.10：@ 提及面板 / 图片大图预览 / 离线状态
-    var showMentionPanel by remember { mutableStateOf(false) }
-    var mentionContacts by remember { mutableStateOf(emptyList<PersonalClient.PmItem>()) }
-    var mentionLoading by remember { mutableStateOf(false) }
-    var showImageViewer by remember { mutableStateOf(false) }
-    var viewerStartIndex by remember { mutableIntStateOf(0) }
-    var isOnline by remember { mutableStateOf(true) }
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val maxBodyHeight = (LocalConfiguration.current.screenHeightDp * 0.5f).dp
 
@@ -266,8 +233,6 @@ fun NewThreadScreen(
         onDispose { runCatchingCancellable { cm?.unregisterNetworkCallback(cb) } }
     }
 
-    val fid = selectedFid
-    val pollChoices = pollOptions.split('\n').map { it.trim() }.filter { it.isNotBlank() }.distinct()
 
     // v0.4.10：用户补上缺失项后自动清掉校验提示（避免旧提示一直挂在底部）
     LaunchedEffect(subject, contentField.text, selectedCategory?.id, pollChoices.size, images.size) {
@@ -340,59 +305,7 @@ fun NewThreadScreen(
         }
     }
 
-    fun updateImage(key: Long, transform: (ComposeImage) -> ComposeImage) {
-        val i = images.indexOfFirst { it.key == key }
-        if (i >= 0) images[i] = transform(images[i])
-    }
 
-    /** 压缩并上传一张图片；成功后在光标处插入 [attach]aid[/attach]。返回是否成功 */
-    suspend fun uploadOne(item: ComposeImage): Boolean {
-        updateImage(item.key) { it.copy(uploading = true, failed = false, error = null, progress = 0) }
-        // v0.4.20：统一压缩且服务器提示过大/分辨率过高时自动降档重试
-        // （旧实现 ≤512KB 直接传原图，小体积高分辨率图片会被论坛拒绝）
-        val result = try {
-            PostActions.uploadImageSmart(
-                context = context,
-                fid = fid,
-                tid = null,
-                uri = item.uri,
-                namePrefix = "image",
-                onProgress = { p ->
-                    scope.launch { updateImage(item.key) { it.copy(progress = p) } }
-                },
-            )
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            PostActions.UploadResult(null, "图片上传失败：" + (e.message ?: "未知错误"))
-        }
-        val aid = result.aid
-        val bytes = result.bytes
-        if (!result.ok || aid == null || bytes == null) {
-            val err = result.error?.take(120) ?: "图片上传失败"
-            updateImage(item.key) { it.copy(uploading = false, failed = true, error = err) }
-            DiagStats.recordCompose("img_upload_fail")
-            return false
-        }
-        // 本地留一份压缩后的图片：草稿恢复/预览用（来源 Uri 的临时授权重启后失效）
-        val localFile = java.io.File(java.io.File(context.filesDir, "draft_images").apply { mkdirs() }, "img_${item.key}.jpg")
-        val savedLocal = runCatchingCancellable { localFile.outputStream().use { it.write(bytes) }; true }.getOrDefault(false)
-        updateImage(item.key) {
-            it.copy(
-                uploading = false,
-                aid = aid,
-                progress = 100,
-                localPath = if (savedLocal) localFile.absolutePath else null,
-                uri = if (savedLocal) Uri.fromFile(localFile) else it.uri,
-            )
-        }
-        // v0.3.10：类「小黑盒」图文 —— 选完图就在光标处插入，图片跟着文字段落走，
-        // 不再像旧版那样先攒着、等发布时统一堆到正文末尾
-        if (images.any { it.key == item.key }) {
-            contentField = contentField.insertAtCursor("\n[attach]$aid[/attach]\n")
-        }
-        return true
-    }
 
     val pickImages = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(maxItems = 9),
@@ -413,13 +326,6 @@ fun NewThreadScreen(
         }
     }
 
-    /** 删除一张图片，同时把正文里的 [attach] 标记去掉 */
-    fun removeImageItem(item: ComposeImage) {
-        images.removeAll { it.key == item.key }
-        contentField = TextFieldValue(
-            text = NewThreadLogic.stripAttachment(contentField.text, item.aid),
-        )
-    }
 
     // v0.4.10：恢复联网后自动重试上传失败的图片
     LaunchedEffect(isOnline) {
@@ -435,183 +341,16 @@ fun NewThreadScreen(
         showExitConfirm = true
     }
 
-    // 在光标处插入 BBCode（实现见 ui/TextEditing.kt，与回帖框共用）
-    fun wrap(open: String, close: String, placeholder: String) {
-        contentField = contentField.wrapSelection(open, close, placeholder)
-    }
 
-    fun insertText(text: String) {
-        contentField = contentField.insertAtCursor(text)
-    }
 
-    /**
-     * 取「有效选区」：优先当前选区；如果因为点工具栏/弹窗失焦被输入法清掉，
-     * 就用最近一次非空选区（v0.4.0：修「全选文字后点颜色改不了颜色」）。
-     */
-    fun effectiveSelection(): TextRange? {
-        val cur = contentField.selection
-        if (cur.min != cur.max && contentField.text.substring(cur.min, cur.max).isNotBlank()) return cur
-        val last = lastSelection
-        // 只有「文本长度未变」时才信任记住的选区，避免用户改过正文后把标签包错位置
-        if (lastSelectionTextLen == contentField.text.length &&
-            last.min != last.max && last.max <= contentField.text.length &&
-            contentField.text.substring(last.min, last.max).isNotBlank()
-        ) {
-            return last
-        }
-        return null
-    }
 
-    /**
-     * v0.4.0：B/I/U 只对选中文字生效；没选中就只给提示，
-     * 不再往内容框里塞 `[b]加粗文字[/b]` 这类占位文字。
-     */
-    fun styleSelection(open: String, close: String, label: String) {
-        val sel = effectiveSelection()
-        if (sel == null) {
-            draftTip = "请先选中要${label}的文字，再点「${label}」"
-            return
-        }
-        contentField = contentField.wrapRange(sel.min, sel.max, open, close)
-        lastSelection = contentField.selection
-        lastSelectionTextLen = contentField.text.length
-    }
 
-    /** 打开颜色弹窗时记住选区（弹窗打开后输入框会失焦，选区可能被清掉） */
-    fun openColorPicker() {
-        val sel = effectiveSelection()
-        if (sel == null) {
-            draftTip = "请先选中要变色的文字，再点「颜色」"
-            return
-        }
-        pendingColorSelection = sel
-        showColorPicker = true
-    }
 
-    /** 用打开弹窗时记住的选区套用颜色 —— 即使输入框已失焦也不会丢 */
-    fun applyColor(hex: String) {
-        val sel = pendingColorSelection ?: effectiveSelection()
-        showColorPicker = false
-        pendingColorSelection = null
-        if (sel == null) {
-            draftTip = "请先选中要变色的文字，再点「颜色」"
-            return
-        }
-        contentField = contentField.wrapRange(sel.min, sel.max, "[color=$hex]", "[/color]")
-        lastSelection = contentField.selection
-        lastSelectionTextLen = contentField.text.length
-    }
 
-    /**
-     * 对齐（v0.4.1）：
-     *  - 有选中 → 作用于选区；没选中 → 作用于光标所在行（空行则整段）；
-     *  - 若目标已被对齐标签包裹，直接**替换**对齐方式，不产生嵌套标签；
-     *  - 套用后保持选中，连续点「居中/右对齐」无需重新全选。
-     */
-    fun applyAlign(direction: String) {
-        val label = when (direction) {
-            "left" -> "左对齐"
-            "center" -> "居中"
-            "right" -> "右对齐"
-            else -> "对齐"
-        }
-        val text = contentField.text
-        if (text.isBlank()) {
-            draftTip = "内容还是空的，先写点东西再${label}"
-            return
-        }
-        val sel = effectiveSelection()
-        val cursor = contentField.selection.min.takeIf { it > 0 } ?: lastCursor.coerceIn(0, text.length)
-        var start: Int
-        var end: Int
-        if (sel != null) {
-            start = sel.min
-            end = sel.max
-        } else {
-            val lineStart = text.lastIndexOf('\n', (cursor - 1).coerceAtLeast(0)).let { if (it < 0) 0 else it + 1 }
-            val lineEnd = text.indexOf('\n', cursor).let { if (it < 0) text.length else it }
-            if (text.substring(lineStart, lineEnd).isBlank()) {
-                start = 0
-                end = text.length
-            } else {
-                start = lineStart
-                end = lineEnd
-            }
-        }
-        // 若目标外面已经包着 [align=x]…[/align]，把这一对标签一起纳入替换范围，避免嵌套
-        val before = text.substring(0, start)
-        val openTail = alignOpenTailRegex.find(before)
-        if (openTail != null && text.startsWith("[/align]", end)) {
-            start = openTail.range.first
-            end += "[/align]".length
-        }
-        val target = text.substring(start, end).replace(alignAnyRegex, "")
-        if (target.isBlank()) {
-            draftTip = "请先选中要${label}的内容"
-            return
-        }
-        contentField = contentField.wrapRange(start, end, "[align=$direction]", "[/align]", target)
-        lastSelection = contentField.selection
-        lastSelectionTextLen = contentField.text.length
-        draftTip = "已$label"
-    }
 
-    /** 存草稿：只存本地（Discuz 手机模板没有草稿箱），不会发布 */
-    /** v0.4.8：silent=true 时不显示提示（自动保存用） */
-    fun saveDraftInternal(silent: Boolean = false): Boolean {
-        if (subject.isBlank() && contentField.text.isBlank() && images.isEmpty()) {
-            error = "标题和内容不能都为空"
-            return false
-        }
-        val id = draftId ?: System.currentTimeMillis()
-        // v0.4.10：草稿补全分类 / 图片 / 高级选项 / 光标，强杀后可完整恢复
-        val ok = runCatchingCancellable {
-            DraftStore.save(
-                Draft(
-                    id = id,
-                    fid = fid,
-                    fidName = Boards.byFid(fid)?.name.orEmpty(),
-                    title = subject.trim(),
-                    content = contentField.text,
-                    pollMode = pollMode,
-                    pollOptions = pollOptions,
-                    maxChoices = maxChoices,
-                    expireDays = expireDays,
-                    resultVisible = resultVisible,
-                    publicVoters = publicVoters,
-                    savedAt = System.currentTimeMillis(),
-                    categoryId = selectedCategory?.id ?: restoredCategoryId,
-                    categoryName = selectedCategory?.name.orEmpty(),
-                    images = images.filter { it.aid != null }.map { DraftImage(it.aid!!, it.localPath.orEmpty()) },
-                    hiddenReplies = hiddenReplies,
-                    orderType = orderType,
-                    noticeAuthor = noticeAuthor,
-                    useSign = useSign,
-                    disableSmiley = disableSmiley,
-                    parseUrlOff = parseUrlOff,
-                    creditTimes = creditTimes,
-                    creditValue = creditValue,
-                    cursor = contentField.selection.start.coerceIn(0, contentField.text.length),
-                ),
-            )
-        }.getOrDefault(false)
-        if (ok) {
-            draftId = id
-            error = null
-            saveState = "已保存 " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.CHINA).format(java.util.Date())
-            if (!silent) draftTip = "已保存到草稿箱（抽屉 → 草稿箱 可找到）"
-            if (!silent) onDraftSaved()
-        } else {
-            saveState = "保存失败，点「草稿」重试"
-            DiagStats.recordCompose("draft_save_fail")
-        }
-        return ok
-    }
 
-    fun saveDraft() = saveDraftInternal(silent = false)
 
     // v0.4.10：自动保存草稿 —— 停下 1.5 秒就静默写一次（原来 15 秒），并在顶部显示保存状态
-    var lastAutoSaved by remember { mutableStateOf("") }
     val autoSaveSnapshot = listOf(
         subject.trim(), contentField.text, pollMode.toString(), pollOptions, maxChoices, expireDays,
         resultVisible.toString(), publicVoters.toString(), selectedCategory?.id.orEmpty(),
@@ -627,75 +366,6 @@ fun NewThreadScreen(
         saveState = "保存中…"
         if (saveDraftInternal(silent = true)) lastAutoSaved = autoSaveSnapshot
     }
-    suspend fun submit(draft: Boolean) {
-        sending = true
-        error = null
-        val poll = if (pollMode) {
-            PostActions.Poll(
-                choices = pollChoices,
-                maxChoices = maxChoices.trim().toIntOrNull(),
-                expireDays = expireDays.trim().toIntOrNull(),
-                resultVisible = resultVisible,
-                publicVoters = publicVoters,
-            )
-        } else {
-            null
-        }
-        // v0.4.8：弱网发布失败自动重试一次（仅网络类错误）
-        var r = PostActions.newThread(
-            fid = fid,
-            subject = subject.trim(),
-            message = contentField.text.trim(),
-            typeid = selectedCategory?.id,
-            aids = images.mapNotNull { it.aid },
-            options = PostActions.Options(
-                hiddenReplies = hiddenReplies,
-                orderType = orderType,
-                noticeAuthor = noticeAuthor,
-                useSign = useSign,
-                disableSmiley = disableSmiley,
-                parseUrlOff = parseUrlOff,
-                replyCreditTimes = creditTimes,
-                replyCreditValue = creditValue,
-                draft = draft,
-            ),
-            poll = poll,
-        )
-        if (!r.ok && cn.mce.starlight.core.RetryPolicy.shouldRetry(r.message)) {
-            draftTip = "网络较弱，正在重试…"
-            kotlinx.coroutines.delay(900)
-            r = PostActions.newThread(
-                fid = fid,
-                subject = subject.trim(),
-                message = contentField.text.trim(),
-                typeid = selectedCategory?.id,
-                aids = images.mapNotNull { it.aid },
-                options = PostActions.Options(
-                    hiddenReplies = hiddenReplies,
-                    orderType = orderType,
-                    noticeAuthor = noticeAuthor,
-                    useSign = useSign,
-                    disableSmiley = disableSmiley,
-                    parseUrlOff = parseUrlOff,
-                    replyCreditTimes = creditTimes,
-                    replyCreditValue = creditValue,
-                    draft = draft,
-                ),
-                poll = poll,
-            )
-        }
-        sending = false
-        if (r.ok) {
-            DiagStats.recordCompose("post_ok")
-            draftId?.let { DraftStore.delete(it) }
-            onPosted()
-        } else {
-            DiagStats.recordCompose("post_fail:" + (r.message?.take(24) ?: "unknown"))
-            error = r.message ?: "发布失败"
-            // v0.4.10：失败原因同时显示在底部操作条上方，避免用户在页面顶部看不到
-            draftTip = r.message ?: "发布失败"
-        }
-    }
 
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     // v0.4.13：表单填齐时发布按钮才亮主色，空表单用低饱和色（仍可点，点了会校验）
@@ -705,47 +375,6 @@ fun NewThreadScreen(
     // v0.4.13：顶栏与底部「存草稿」共用同一可保存条件
     val canSaveDraft = !sending && (subject.isNotBlank() || contentField.text.isNotBlank() || images.isNotEmpty())
 
-    // v0.4.10（A2）：发布按钮常驻可点，点击后按顺序校验，定位到第一个缺失项并说明
-    fun validateAndSubmit() {
-        if (sending) return
-        val titleMissing = subject.isBlank()
-        val categoryMissing = categories.isNotEmpty() && selectedCategory == null
-        val bodyMissing = contentField.text.isBlank()
-        val pollMissing = pollMode && pollChoices.size < 2
-        val uploadingImages = images.any { it.uploading }
-        val failedImages = images.any { it.failed }
-        val field = NewThreadLogic.validationField(
-            titleBlank = titleMissing,
-            categoryMissing = categoryMissing,
-            bodyBlank = bodyMissing,
-            pollMissing = pollMissing,
-            uploadingImages = uploadingImages,
-            failedImages = failedImages,
-        )
-        categoryError = field == NewThreadLogic.FIELD_CATEGORY
-        if (field.isNotEmpty()) {
-            DiagStats.recordCompose("validate_fail:$field")
-            draftTip = NewThreadLogic.validationMessage(field)
-            scope.launch {
-                runCatchingCancellable {
-                    when (field) {
-                        NewThreadLogic.FIELD_TITLE, NewThreadLogic.FIELD_CATEGORY -> pageScroll.animateScrollTo(0)
-                        NewThreadLogic.FIELD_BODY -> {
-                            bodyBiv.bringIntoView()
-                            bodyFocus.requestFocus()
-                        }
-                        NewThreadLogic.FIELD_POLL -> {
-                            pollBiv.bringIntoView()
-                            pollFocus.requestFocus()
-                        }
-                        else -> {}
-                    }
-                }
-            }
-            return
-        }
-        scope.launch { submit(false) }
-    }
 
     // v0.4.12：自动恢复前先问一句（继续编辑 / 新建空白），不再直接覆盖新帖现场
     pendingRestoreDraft?.let { d ->
@@ -1423,4 +1052,5 @@ fun NewThreadScreen(
         onSaveDraft = { saveDraft() },
     )
 }
+    }
 

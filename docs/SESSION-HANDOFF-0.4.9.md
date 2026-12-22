@@ -116,6 +116,12 @@
 - 真机验证：首页实底/footer 图标与占位；帖子中性底+全宽图+新版操作行+更多菜单+统计行；打赏明细弹窗；楼层「···」弹楼层操作；操作行「回复」聚焦输入框并弹键盘；图片查看器「图片操作」菜单；发帖页 1 字草稿不弹恢复、10 字草稿重进弹窗且「继续编辑」可恢复、「直接退出」可丢弃
 - 单测 216 通过；本轮未跑冒烟
 
+## 2026-12-22 · P2 第九批：NewThreadScreen 状态持有者（严格收尾）
+- 新增 `NewThreadUiState`：集中发帖页表单/图片/选区/草稿/发布状态，以及图片上传、文本编辑、保存草稿、提交与发布校验逻辑；`onDraftSaved/onPosted` 由构造参数传入
+- NewThreadScreen 1426 → 1056 行；主 Composable 保留布局、ActivityResult 启动器、LaunchedEffect/DisposableEffect 等与界面的连接
+- 268 项单测通过；release 构建/安装成功；真机打开发帖页、展开「更多工具」正常
+- 状态：ThreadDetailScreen/NewThreadScreen/MceApp/SettingsScreen/PersonalScreens/SearchScreen/PostContent 均已做结构拆分；剩余主文件为编排/布局壳（ThreadDetail 1015、NewThread 1056、MceApp 878），按“所有超大规模文件都拆分”的目标可收尾
+
 ## 2026-12-22 · P2 第八批：ThreadDetailScreen 状态持有者（严格收尾）
 - 新增 `ThreadDetailUiState`：集中帖子详情全部页面状态（筛选/弹窗/回帖/评分/图片查看/密码等约 50 项）与 load/loadRemainingPages/reloadKeepScroll 加载逻辑
 - ThreadDetailScreen 通过 `with(ui)` 继续使用原状态名，主 Composable 由 1192 行降至 1015 行；纯逻辑仍在 ThreadDetailLogic
