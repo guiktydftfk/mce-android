@@ -1,5 +1,7 @@
 package cn.mce.starlight.ui
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import android.content.ContentValues
 import android.os.Build
 import android.provider.MediaStore
@@ -184,7 +186,7 @@ private fun ImageMenuDialog(
                         type = "text/plain"
                         putExtra(android.content.Intent.EXTRA_TEXT, url)
                     }
-                    runCatching { ctx.startActivity(android.content.Intent.createChooser(send, "分享图片链接")) }
+                    runCatchingCancellable { ctx.startActivity(android.content.Intent.createChooser(send, "分享图片链接")) }
                 }) { Text("分享链接") }
             }
         },
@@ -192,7 +194,7 @@ private fun ImageMenuDialog(
 }
 
 /** 同步保存一张图片（保存全部时逐张调用） */
-private suspend fun saveImageSync(ctx: android.content.Context, url: String): Boolean = runCatching {
+private suspend fun saveImageSync(ctx: android.content.Context, url: String): Boolean = runCatchingCancellable {
     val request = coil.request.ImageRequest.Builder(ctx).data(url).size(coil.size.Size.ORIGINAL).build()
     val result = coil.Coil.imageLoader(ctx).execute(request)
     val bitmap = (result as? SuccessResult)?.drawable?.toBitmap() ?: error("图片加载失败")

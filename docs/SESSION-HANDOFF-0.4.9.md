@@ -116,6 +116,27 @@
 - 真机验证：首页实底/footer 图标与占位；帖子中性底+全宽图+新版操作行+更多菜单+统计行；打赏明细弹窗；楼层「···」弹楼层操作；操作行「回复」聚焦输入框并弹键盘；图片查看器「图片操作」菜单；发帖页 1 字草稿不弹恢复、10 字草稿重进弹窗且「继续编辑」可恢复、「直接退出」可丢弃
 - 单测 216 通过；本轮未跑冒烟
 
+## 2026-12-22 · P1 第一批：草稿异步/孤儿清理 + 全项目取消安全 + 请求代际 + 后台任务/更新检查修复（未发布）
+- **草稿**
+  - `DraftStore` 改为单线程串行写盘：保存/删除/清理只入队，AES 加密和 `commit()` 不再在 UI 线程执行；`init` 迁移同样走队列
+  - 新增孤儿草稿图片清理：扫描 `files/draft_images`，删除不被任何草稿引用且超过 10 分钟宽限期的本地图；启动、保存、删除、清空后都会执行
+  - 注意：`save()` 现在表示“已入队”，异步写盘失败不会即时反馈（正常磁盘情况下可忽略）
+- **协程取消安全（全项目 main 源集）**
+  - 新增 `runCatchingCancellable`：把 `CancellationException` 继续抛出，其余异常仍作为 Result；并加 `CancellationSafeTest`
+  - 用脚本把 `app/src/main/java` 下全部 `runCatching {` 调用（78 个文件）统一替换为 `runCatchingCancellable {`，同时更新 `return@runCatching` lambda 标签；编译 + 全部单测通过
+  - 修复批量替换时旧 UTF-8 BOM 文件出现双 BOM 的中间问题（已清掉 6 个重复 BOM）
+- **请求代际 / 竞态**
+  - 详情页新增 `requestGen`：`load()` 返回自己的代际号，初载/下拉刷新/回帖刷新/后续页追加都校验代际，旧响应不再覆盖新状态；去掉了初载里重复的 `loadRemainingPages()` 调用
+  - “我的回复”新增 `loadGen`：初载与下拉刷新并发时只接受最新请求
+- **后台任务**
+  - `UnreadPollJob` 改为 `CoroutineScope(Dispatchers.IO)` + 可取消 Job，移除 `runBlocking`/原生 Thread；修复两个通知开关都关时 `jobFinished` 被调用两次；`onStopJob` 现在返回 true 等下一周期重试
+- **更新检查**
+  - 手动点击「检查更新」不再被“暂停自动检查”拦截：暂停只影响静默检查（`silent=true`），手动检查（`SettingsScreen` 调用 `silent=false`）仍展示可用更新
+- 单测：`CancellationSafeTest` +2 → **247 测试通过**
+- 真机验证（release 安装后）：冷启动正常；把应用私有 `files/draft_images/orphan_p1_test.jpg` 改成 2020 年时间戳后启动，文件被自动清理（验证了启动时的孤儿草稿图清理）；`cmd jobscheduler run -f cn.mce.starlight 4201` 强制运行后台轮询，无 FATAL/AndroidRuntime 异常
+- 未单独点验：草稿写盘的并发/异常路径、详情页/我的回复的并发代际切换、自动检查暂停时的手动检查（已编译+单测+代码审查）
+- 尚未处理的 P1：我的回复第 2 页/本地时间与本地 pending、图片网络重试、ThumbCache 全量重写 SharedPreferences
+
 ## 2026-12-21 · P0 加固第一批：上传会话隔离 + 上传结果对象化 + 更新包签名校验（未发布）
 - **账号缓存隔离**
   - `PostActions.uploadAuthCache` 改为 `ConcurrentHashMap` + `UploadAuth(uid, hash, fetchedAt)`，10 分钟 TTL；只有当前 `SessionStore.uid` 与缓存 uid 一致时才复用（uid 为空则重新抓表单页）

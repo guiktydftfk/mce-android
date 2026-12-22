@@ -1,5 +1,7 @@
 package cn.mce.starlight.ui
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -59,7 +61,7 @@ fun RanklistScreen(
 
     suspend fun load() {
         state = RankState.Loading
-        runCatching { RanklistClient.load() }
+        runCatchingCancellable { RanklistClient.load() }
             .onSuccess {
                 state = if (it.isEmpty()) RankState.Error("没有解析到榜单") else RankState.Content(it)
             }

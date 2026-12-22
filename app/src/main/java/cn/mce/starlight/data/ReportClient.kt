@@ -1,5 +1,7 @@
 package cn.mce.starlight.data
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
@@ -30,7 +32,7 @@ object ReportClient {
     private const val BASE = cn.mce.starlight.data.Net.BASE
 
     suspend fun loadForm(tid: Int, fid: Int?, pid: Int?): ReportForm? = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val hash = FormhashStore.get()
             val url = buildString {
                 append(BASE)
@@ -69,7 +71,7 @@ object ReportClient {
                 }
                 val finalAction = if (action.contains("inajax", true)) action
                 else action + (if (action.contains("?")) "&" else "?") + "inajax=1"
-                return@runCatching ReportForm(
+                return@runCatchingCancellable ReportForm(
                     actionUrl = finalAction,
                     hidden = hidden,
                     reasons = if (reasons.isEmpty()) defaultReasons() else reasons,
@@ -92,7 +94,7 @@ object ReportClient {
 
     suspend fun submit(form: ReportForm, reasonId: String, message: String): PostActions.Result =
         withContext(Dispatchers.IO) {
-            runCatching {
+            runCatchingCancellable {
                 val hash = FormhashStore.get()
                 val pairs = mutableListOf<Pair<String, String>>()
                 pairs += form.hidden

@@ -1,5 +1,7 @@
 package cn.mce.starlight.ui
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -210,7 +212,7 @@ private fun buildPreviewString(segments: List<BbcodePreview.BbSegment>): Annotat
                     fontStyle = if (seg.italic) FontStyle.Italic else null,
                     textDecoration = if (seg.underline) TextDecoration.Underline else null,
                     color = seg.color?.let { raw ->
-                        runCatching { Color(android.graphics.Color.parseColor(raw)) }.getOrNull()
+                        runCatchingCancellable { Color(android.graphics.Color.parseColor(raw)) }.getOrNull()
                     } ?: Color.Unspecified,
                 ),
                 start,

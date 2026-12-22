@@ -30,7 +30,7 @@ object InstallGate {
         get() = isVivoLike(Build.MANUFACTURER, Build.BRAND)
 
     /** Android 8.0+ 需要用户授予「安装未知应用」权限 */
-    fun canRequestInstalls(context: Context): Boolean = runCatching {
+    fun canRequestInstalls(context: Context): Boolean = runCatchingCancellable {
         Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
             context.packageManager.canRequestPackageInstalls()
     }.getOrDefault(true)
@@ -38,14 +38,14 @@ object InstallGate {
     /** 打开「安装未知应用」授权页；失败则退到应用详情页 */
     fun openUnknownSourcesSettings(context: Context): Boolean {
         val pkgUri = Uri.parse("package:${context.packageName}")
-        runCatching {
+        runCatchingCancellable {
             context.startActivity(
                 Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, pkgUri)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
             return true
         }
-        return runCatching {
+        return runCatchingCancellable {
             context.startActivity(
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),

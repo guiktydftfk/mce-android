@@ -1,5 +1,7 @@
 package cn.mce.starlight.data
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import android.content.Context
 import android.net.Uri
 import kotlinx.coroutines.CancellationException
@@ -85,12 +87,12 @@ object PostActions {
     /** Load compose form: formhash + topic categories (poll = 使用「发投票」表单) */
     suspend fun loadComposeForm(fid: Int, poll: Boolean = false): ComposeForm? =
         withContext(Dispatchers.IO) {
-            runCatching {
+            runCatchingCancellable {
                 val special = if (poll) "&special=1" else ""
                 val html = GenericPageClient.get("$BASE/forum.php?mod=post&action=newthread&fid=$fid$special")
                 val doc = Jsoup.parse(html, BASE)
                 val hash = formhash(html)
-                if (hash.isEmpty()) return@runCatching null
+                if (hash.isEmpty()) return@runCatchingCancellable null
 
                 val categories = doc.select("select[name=typeid] option").mapNotNull { opt ->
                     val id = opt.attr("value")
@@ -221,10 +223,10 @@ object PostActions {
         onProgress: ((Int) -> Unit)? = null,
         contentType: String = "image/jpeg",
     ): UploadResult = withContext(Dispatchers.IO) {
-        val outcome = runCatching {
+        val outcome = runCatchingCancellable {
             val auth = fetchUploadAuth(fid, tid)
             if (auth == null) {
-                return@runCatching UploadResult(null, "无法获取上传令牌（uid/hash）")
+                return@runCatchingCancellable UploadResult(null, "无法获取上传令牌（uid/hash）")
             }
             val (uid, hash) = auth
             val url = "$BASE/misc.php?mod=swfupload&operation=upload&type=image&inajax=yes&infloat=yes&simple=2"
@@ -276,8 +278,8 @@ object PostActions {
                 write("\r\n--$boundary--\r\n")
                 out.flush()
             }
-            val code = runCatching { conn.responseCode }.getOrDefault(-1)
-            val resp = runCatching {
+            val code = runCatchingCancellable { conn.responseCode }.getOrDefault(-1)
+            val resp = runCatchingCancellable {
                 val stream = if (code in 200..299) conn.inputStream else conn.errorStream
                 stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             }.getOrElse { "" }
@@ -329,7 +331,7 @@ object PostActions {
         var lastFailure = UploadResult(null, "图片上传失败")
         for ((index, tier) in tiers.withIndex()) {
             val (maxDim, quality) = tier
-            val compressed = runCatching {
+            val compressed = runCatchingCancellable {
                 cn.mce.starlight.core.ImageCompressor.compress(context, uri, maxDim, quality)
             }
             val cancel = compressed.exceptionOrNull()
@@ -403,7 +405,7 @@ object PostActions {
         optionIds: List<String>,
     ): Result = withContext(Dispatchers.IO) {
         if (optionIds.isEmpty()) return@withContext Result(false, "\u8bf7\u5148\u9009\u62e9\u6295\u7968\u9009\u9879")
-        runCatching {
+        runCatchingCancellable {
             val url = if (action.startsWith("http")) action else "$BASE/$action"
             val body = buildString {
                 append("formhash=").append(URLEncoder.encode(formhash, "UTF-8"))
@@ -433,7 +435,7 @@ object PostActions {
         message: String,
     ): Result = withContext(Dispatchers.IO) {
         if (message.isBlank()) return@withContext Result(false, "\u6d88\u606f\u4e0d\u80fd\u4e3a\u7a7a")
-        runCatching {
+        runCatchingCancellable {
             val url = if (action.startsWith("http")) action else "$BASE/$action"
             val body = buildString {
                 append("formhash=").append(URLEncoder.encode(formhash, "UTF-8"))
@@ -468,7 +470,7 @@ object PostActions {
         if (poll != null && poll.validChoices.size < 2) {
             return@withContext Result(false, "\u6295\u7968\u81f3\u5c11\u9700\u8981 2 \u4e2a\u9009\u9879")
         }
-        runCatching {
+        runCatchingCancellable {
             // formhash 由 UI 预热到 FormhashStore，避免重复抓页面
             val hash = FormhashStore.get()
             if (hash.isEmpty()) {
@@ -531,7 +533,7 @@ object PostActions {
             if (message.isBlank() && aids.isEmpty()) {
                 return@withContext Result(false, "\u56de\u590d\u5185\u5bb9\u4e0d\u80fd\u4e3a\u7a7a")
             }
-            runCatching {
+            runCatchingCancellable {
                 val hash = FormhashStore.get()
                 if (hash.isEmpty()) {
                     return@withContext Result(false, "\u672a\u83b7\u53d6 formhash\uff08\u53ef\u80fd\u672a\u767b\u5f55\uff09")
@@ -558,7 +560,7 @@ object PostActions {
 
     /** Favorite a thread */
     suspend fun favorite(tid: Int): Result = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val page = GenericPageClient.get("$BASE/forum.php?mod=viewthread&tid=$tid")
             val hash = formhash(page)
             if (hash.isEmpty()) {
@@ -584,7 +586,7 @@ object PostActions {
      * 这里从页面里取真实链接（favid 每次不同），GET 失败再用 ajax 的 deletesubmit POST 兜底。
      */
     suspend fun unfavorite(tid: Int): Result = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val page = GenericPageClient.get("$BASE/forum.php?mod=viewthread&tid=$tid")
             val href = Regex("""href="([^"]*ac=favorite[^"]*op=delete[^"]*)"""")
                 .find(page)?.groupValues?.get(1)?.replace("&amp;", "&")
@@ -594,9 +596,9 @@ object PostActions {
                 href != null -> Net.absolutize(href)
                 favid != null && hash.isNotEmpty() ->
                     "$BASE/home.php?mod=spacecp&ac=favorite&op=delete&favid=$favid&formhash=$hash"
-                else -> return@runCatching Result(false, "没有找到收藏记录（可能未收藏或未登录）")
+                else -> return@runCatchingCancellable Result(false, "没有找到收藏记录（可能未收藏或未登录）")
             }
-            val resp = runCatching { GenericPageClient.get(target, retryOnFailure = false) }.getOrNull()
+            val resp = runCatchingCancellable { GenericPageClient.get(target, retryOnFailure = false) }.getOrNull()
             val ok = resp != null && (
                 DiscuzResponse.isSuccess(resp) || resp.contains("取消收藏") ||
                     resp.contains("删除成功") || resp.contains("\"msg\"")
@@ -605,7 +607,7 @@ object PostActions {
                 Result(true, "已取消收藏")
             } else {
                 // ajaxdelfav 走 deletesubmit POST 的兜底
-                val post = runCatching {
+                val post = runCatchingCancellable {
                     GenericPageClient.httpPost(target, "deletesubmit=true&formhash=$hash", null)
                 }.getOrNull().orEmpty()
                 val ok2 = DiscuzResponse.isSuccess(post) || post.contains("取消收藏") ||
@@ -617,7 +619,7 @@ object PostActions {
 
     /** v0.4.5：删除自己的帖子/回复（Discuz: forum.php?mod=post&action=delete + formhash） */
     suspend fun deletePost(tid: Int, pid: Int): Result = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val page = GenericPageClient.get("$BASE/forum.php?mod=viewthread&tid=$tid")
             val hash = formhash(page)
             if (hash.isEmpty()) {

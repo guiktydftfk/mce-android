@@ -1,5 +1,7 @@
 ﻿package cn.mce.starlight.data
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -26,7 +28,7 @@ object FormhashStore {
         mutex.withLock {
             val now = System.currentTimeMillis()
             cached?.let { if (now - cachedAt < TTL_MS) return@withLock it }
-            val hash = runCatching {
+            val hash = runCatchingCancellable {
                 val html = GenericPageClient.get("$BASE/forum.php")
                 Net.formhashOf(html).orEmpty()
             }.getOrDefault("")

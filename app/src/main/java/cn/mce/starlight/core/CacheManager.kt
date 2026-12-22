@@ -18,7 +18,7 @@ object CacheManager {
         var total = 0L
         total += dirSize(context.cacheDir)
         total += dirSize(File(context.filesDir, "image_cache"))
-        runCatching {
+        runCatchingCancellable {
             context.filesDir.listFiles()?.forEach { f ->
                 if (f.isFile && f.name.startsWith("feed_cache")) total += f.length()
             }
@@ -39,10 +39,10 @@ object CacheManager {
     }
 
     fun breakdown(context: Context): Breakdown {
-        val image = runCatching { coil.Coil.imageLoader(context).diskCache?.size ?: 0L }.getOrDefault(0L) +
+        val image = runCatchingCancellable { coil.Coil.imageLoader(context).diskCache?.size ?: 0L }.getOrDefault(0L) +
             dirSize(File(context.filesDir, "image_cache"))
-        val thread = runCatching { ThreadHtmlCache.sizeBytes() }.getOrDefault(0L)
-        val feed = runCatching {
+        val thread = runCatchingCancellable { ThreadHtmlCache.sizeBytes() }.getOrDefault(0L)
+        val feed = runCatchingCancellable {
             context.filesDir.listFiles()?.filter { it.isFile && it.name.startsWith("feed_cache") }?.sumOf { it.length() } ?: 0L
         }.getOrDefault(0L)
         val other = (dirSize(context.cacheDir) - image).coerceAtLeast(0L)
@@ -54,53 +54,53 @@ object CacheManager {
     fun clearAttachments(context: Context): Long {
         val dir = File(context.filesDir, "attachments")
         val before = dirSize(dir)
-        runCatching { dir.deleteRecursively() }
+        runCatchingCancellable { dir.deleteRecursively() }
         return before
     }
 
     fun clearImages(context: Context): Long {
-        val before = runCatching { coil.Coil.imageLoader(context).diskCache?.size ?: 0L }.getOrDefault(0L) +
+        val before = runCatchingCancellable { coil.Coil.imageLoader(context).diskCache?.size ?: 0L }.getOrDefault(0L) +
             dirSize(File(context.filesDir, "image_cache"))
-        runCatching {
+        runCatchingCancellable {
             val loader = coil.Coil.imageLoader(context)
             loader.diskCache?.clear()
             loader.memoryCache?.trimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
         }
-        runCatching { ThreadImageCache.trimMemory() }
-        runCatching { File(context.filesDir, "image_cache").deleteRecursively() }
+        runCatchingCancellable { ThreadImageCache.trimMemory() }
+        runCatchingCancellable { File(context.filesDir, "image_cache").deleteRecursively() }
         return before
     }
 
     fun clearThreads(): Long {
-        val before = runCatching { ThreadHtmlCache.sizeBytes() }.getOrDefault(0L)
-        runCatching { ThreadHtmlCache.clear() }
+        val before = runCatchingCancellable { ThreadHtmlCache.sizeBytes() }.getOrDefault(0L)
+        runCatchingCancellable { ThreadHtmlCache.clear() }
         return before
     }
 
     fun clearFeedFiles(context: Context): Long {
         var before = 0L
-        runCatching {
+        runCatchingCancellable {
             context.filesDir.listFiles()?.forEach { f ->
                 if (f.isFile && f.name.startsWith("feed_cache")) { before += f.length(); f.delete() }
             }
         }
-        runCatching { FeedCache.clear() }
+        runCatchingCancellable { FeedCache.clear() }
         return before
     }
 
     /** 清理缓存，返回清理前占用（字节） */
     fun clear(context: Context): Long {
         val before = sizeBytes(context)
-        runCatching {
+        runCatchingCancellable {
             val loader = coil.Coil.imageLoader(context)
             loader.diskCache?.clear()
             loader.memoryCache?.trimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
         }
-        runCatching { FeedCache.clear() }
-        runCatching { ThreadImageCache.trimMemory() }
-        runCatching { File(context.cacheDir, "image_cache").deleteRecursively() }
-        runCatching { context.cacheDir.listFiles()?.forEach { it.deleteRecursively() } }
-        runCatching {
+        runCatchingCancellable { FeedCache.clear() }
+        runCatchingCancellable { ThreadImageCache.trimMemory() }
+        runCatchingCancellable { File(context.cacheDir, "image_cache").deleteRecursively() }
+        runCatchingCancellable { context.cacheDir.listFiles()?.forEach { it.deleteRecursively() } }
+        runCatchingCancellable {
             context.filesDir.listFiles()?.forEach { f ->
                 if (f.isFile && f.name.startsWith("feed_cache")) f.delete()
             }
@@ -117,7 +117,7 @@ object CacheManager {
 
     private fun dirSize(dir: File?): Long {
         if (dir == null || !dir.exists()) return 0L
-        return runCatching {
+        return runCatchingCancellable {
             dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
         }.getOrDefault(0L)
     }

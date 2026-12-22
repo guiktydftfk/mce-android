@@ -21,7 +21,7 @@ object PmReadStore {
     fun init(context: Context) {
         appContext = context.applicationContext
         // v0.4.0：私信已读签名含聊天内容，改为加密存储；旧明文后台迁移
-        Thread { runCatching { migrateToEncrypted() } }.apply { isDaemon = true }.start()
+        Thread { runCatchingCancellable { migrateToEncrypted() } }.apply { isDaemon = true }.start()
     }
 
     /** 会话签名：最后一条消息的预览（新消息到达时会变）；预览为空时退回时间文本 */

@@ -29,19 +29,19 @@ object DebugDump {
         dir = filesDir
         externalDir = context.applicationContext.getExternalFilesDir("debug")
         // 清理放后台线程：不在首帧前的主线程做目录遍历/删除
-        runCatching {
+        runCatchingCancellable {
             Thread {
-                runCatching { cleanupStale(filesDir, KEEP_DAYS) }
+                runCatchingCancellable { cleanupStale(filesDir, KEEP_DAYS) }
             }.apply { isDaemon = true }.start()
         }
     }
 
     fun dump(name: String, content: String) {
         if (!enabled) return
-        runCatching {
+        runCatchingCancellable {
             File(dir ?: return, "debug_$name.html").writeText(content)
             externalDir?.let { ext ->
-                runCatching {
+                runCatchingCancellable {
                     if (!ext.exists()) ext.mkdirs()
                     File(ext, "debug_$name.html").writeText(content)
                 }

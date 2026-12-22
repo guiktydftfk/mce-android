@@ -1,5 +1,7 @@
 package cn.mce.starlight.ui
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,14 +50,14 @@ fun FavoriteGroupsScreen(
     // v0.4.7：收藏分组备份 / 恢复（复制到剪贴板 / 从剪贴板导入）
     Row(Modifier.fillMaxWidth().padding(top = clampTopInset(topInset) + 8.dp, start = 12.dp, end = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         androidx.compose.material3.TextButton(onClick = {
-            runCatching {
+            runCatchingCancellable {
                 val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("收藏分组", cn.mce.starlight.core.PostFavoriteStore.exportText()))
             }
             msg = "已复制收藏分组备份"
         }) { Text("导出备份") }
         androidx.compose.material3.TextButton(onClick = {
-            val text = runCatching {
+            val text = runCatchingCancellable {
                 val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 cm.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString()
             }.getOrNull().orEmpty()

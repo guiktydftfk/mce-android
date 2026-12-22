@@ -1,5 +1,7 @@
 package cn.mce.starlight.ui
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -67,7 +69,7 @@ fun UserProfileScreen(
 
     suspend fun load() {
         state = UState.Loading
-        runCatching { UserProfileClient.load(uid) }
+        runCatchingCancellable { UserProfileClient.load(uid) }
             .onSuccess { state = if (it == null) UState.Error("无法加载该用户资料") else UState.Content(it) }
             .onFailure { state = UState.Error(cn.mce.starlight.core.UiError.friendly(it)) }
     }

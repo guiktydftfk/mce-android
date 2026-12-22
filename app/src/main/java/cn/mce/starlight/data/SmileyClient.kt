@@ -1,5 +1,7 @@
 ﻿package cn.mce.starlight.data
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -33,8 +35,8 @@ object SmileyClient {
     suspend fun load(fid: Int): List<SmileySet> = withContext(Dispatchers.IO) {
         if (cache.isNotEmpty()) return@withContext cache
 
-        val fromVar = runCatching { parseSets(GenericPageClient.get(SMILEY_VAR)) }.getOrDefault(emptyList())
-        val sets = if (fromVar.isNotEmpty()) fromVar else runCatching { scanPages(fid) }.getOrDefault(emptyList())
+        val fromVar = runCatchingCancellable { parseSets(GenericPageClient.get(SMILEY_VAR)) }.getOrDefault(emptyList())
+        val sets = if (fromVar.isNotEmpty()) fromVar else runCatchingCancellable { scanPages(fid) }.getOrDefault(emptyList())
         if (sets.isNotEmpty()) cache = sets
         sets
     }
@@ -91,9 +93,9 @@ object SmileyClient {
             "$BASE/forum.php?mod=post&action=reply&fid=$fid&tid=38023",
             "$BASE/forum.php?mod=viewthread&tid=38023",
         ).forEach { page ->
-            runCatching {
+            runCatchingCancellable {
                 val html = GenericPageClient.get(page)
-                if (GenericPageClient.isLoginPage(html)) return@runCatching
+                if (GenericPageClient.isLoginPage(html)) return@runCatchingCancellable
                 pageRegex.findAll(html).forEach { m -> urls.add(m.value.trim()) }
             }
         }

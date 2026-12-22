@@ -37,13 +37,13 @@ object HtmlText {
             val code = m.groupValues[1].ifBlank { m.groupValues[2] }
                 .toIntOrNull(if (m.groupValues[1].isNotBlank()) 16 else 10) ?: return@replace m.value
             if (code <= 0 || code > 0x10FFFF) return@replace m.value
-            runCatching { String(Character.toChars(code)) }.getOrDefault(m.value)
+            runCatchingCancellable { String(Character.toChars(code)) }.getOrDefault(m.value)
         }
         // 2) 常见命名实体
         named.forEach { (k, v) -> s = s.replace(k, v) }
         // 3) 其它命名实体交给 Jsoup（取不到就保持原样）
         if (s.contains('&')) {
-            runCatching { org.jsoup.parser.Parser.unescapeEntities(s, false) }.getOrNull()?.let { s = it }
+            runCatchingCancellable { org.jsoup.parser.Parser.unescapeEntities(s, false) }.getOrNull()?.let { s = it }
         }
         return s
     }

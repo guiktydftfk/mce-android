@@ -1,5 +1,7 @@
 package cn.mce.starlight.data
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
@@ -118,7 +120,7 @@ object SigninClient {
         val signReward = signRewardRegex.find(pageText)?.groupValues?.get(1)
 
         val firstPage = if (withRanks) {
-            runCatching { loadRankPage(rankType, 1) }.getOrDefault(RankPage(emptyList(), false))
+            runCatchingCancellable { loadRankPage(rankType, 1) }.getOrDefault(RankPage(emptyList(), false))
         } else {
             RankPage(emptyList(), false)
         }
@@ -214,7 +216,7 @@ object SigninClient {
     /** Execute sign-in; response is CDATA text like "already signed today" */
     suspend fun signIn(state: State): Pair<Boolean, String> = withContext(Dispatchers.IO) {
         val hash = state.formhash ?: return@withContext (false to "\u7f3a\u5c11 formhash")
-        runCatching {
+        runCatchingCancellable {
             val raw = GenericPageClient.get(
                 "$BASE/plugin.php?id=k_misign:sign&operation=qiandao&format=text&formhash=$hash",
             )

@@ -1,5 +1,7 @@
 package cn.mce.starlight.data
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
@@ -40,7 +42,7 @@ object UserThreadsClient {
     suspend fun load(uid: Int, page: Int = 1): List<Item> = withContext(Dispatchers.IO) {
         if (uid <= 0) return@withContext emptyList()
         val url = "$BASE/home.php?mod=space&uid=$uid&do=thread&view=me&from=space&page=$page&mobile=no"
-        val html = runCatching {
+        val html = runCatchingCancellable {
             GenericPageClient.get(url, userAgent = Net.DESKTOP_UA, isolateCookies = true)
         }.getOrNull() ?: return@withContext emptyList()
         parse(html)

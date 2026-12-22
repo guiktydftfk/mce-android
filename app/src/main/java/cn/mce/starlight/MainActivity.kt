@@ -1,5 +1,7 @@
 package cn.mce.starlight
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.ColorDrawable
@@ -31,7 +33,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         cn.mce.starlight.core.DiagStats.markLaunchStart()
         // v0.4.5：点通知直达私信会话
-        runCatching {
+        runCatchingCancellable {
             val touid = intent?.getIntExtra("mce_open_pm", 0) ?: 0
             if (touid > 0) {
                 cn.mce.starlight.core.PendingNav.pmTouid = touid
@@ -52,7 +54,7 @@ class MainActivity : ComponentActivity() {
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
             android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
-            runCatching {
+            runCatchingCancellable {
                 requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1001)
             }
         }

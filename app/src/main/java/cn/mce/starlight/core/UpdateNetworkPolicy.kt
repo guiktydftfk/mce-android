@@ -20,7 +20,7 @@ object UpdateNetworkPolicy {
     /** 当前网络是否允许在低数据流量模式下下载更新 */
     fun canDownloadNow(context: Context): Boolean {
         if (!SettingsStore.lowDataMode) return true
-        return runCatching {
+        return runCatchingCancellable {
             val cm = context.getSystemService(ConnectivityManager::class.java) ?: return true
             val network = cm.activeNetwork ?: return false
             val caps = cm.getNetworkCapabilities(network) ?: return false

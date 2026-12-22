@@ -25,12 +25,12 @@ object Diagnostics {
         sb.appendLine("时间：" + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date()))
 
         section(sb, "设备标识")
-        sb.appendLine("设备标识：" + runCatching { DeviceIdentity.current() }.getOrDefault("M-?-?"))
+        sb.appendLine("设备标识：" + runCatchingCancellable { DeviceIdentity.current() }.getOrDefault("M-?-?"))
         sb.appendLine("（只包含论坛 UID 与本地哈希短码；不采集 IMEI/MAC/序列号，也不上传）")
 
         section(sb, "基本信息")
         val pkg = context.packageName
-        val pi = runCatching {
+        val pi = runCatchingCancellable {
             context.packageManager.getPackageInfo(pkg, 0)
         }.getOrNull()
         sb.appendLine("应用包名：$pkg")
@@ -97,7 +97,7 @@ object Diagnostics {
         if (crash.isEmpty()) sb.appendLine("（无记录）") else crash.forEach { sb.appendLine(it) }
 
         section(sb, "最近抓取页面")
-        val files = runCatching {
+        val files = runCatchingCancellable {
             context.filesDir.listFiles { f -> f.name.startsWith("debug_") }
                 ?.sortedByDescending { it.lastModified() }
                 ?.take(10)
@@ -108,7 +108,7 @@ object Diagnostics {
 
         if (tid != null && tid > 0) {
             section(sb, "图片自检（tid=$tid）")
-            val report = runCatching { cn.mce.starlight.data.ImageDiagClient.run(tid) }.getOrNull()
+            val report = runCatchingCancellable { cn.mce.starlight.data.ImageDiagClient.run(tid) }.getOrNull()
             if (report == null) {
                 sb.appendLine("图片自检失败（网络异常或帖子不可见）")
             } else {

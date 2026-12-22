@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.Executors
 
 /** 本地草稿（v0.3.3）：Discuz 手机模板没有草稿箱，存草稿只能由客户端自己保存 */
 /** 草稿里的一张已上传图片：aid + 本地备份路径（重启后靠它恢复缩略图） */
@@ -50,8 +52,17 @@ object DraftStore {
     private const val PREFS = "mce_drafts"
     private const val KEY = "drafts"
     private const val MAX_DRAFTS = 30
+    private const val IMAGE_DIR = "draft_images"
+
+    /** 清理孤儿的宽限时间：避免误删当前发帖页刚上传、还没进入草稿快照的本地图 */
+    private const val ORPHAN_GRACE_MS = 10 * 60_000L
 
     private var appContext: Context? = null
+
+    /** v0.4.23：单线程串行写盘，避免自动保存时在主线程加密 + commit 卡顿 */
+    private val io = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "draft-io").apply { isDaemon = true }
+    }
 
     var drafts by mutableStateOf<List<Draft>>(emptyList())
         private set
@@ -60,40 +71,76 @@ object DraftStore {
         appContext = context.applicationContext
         drafts = load()
         // v0.4.0：草稿含个人信息（正文/标题），改为加密存储；旧明文数据在后台迁移
-        Thread {
-            runCatching {
+        // v0.4.23：写盘与孤儿图片清理统一走单线程队列
+        io.execute {
+            runCatchingCancellable {
                 if (prefs()?.getString(KEY, null)?.let { CryptoBox.isEncrypted(it) } == false) persist(drafts)
             }
-        }.apply { isDaemon = true }.start()
+            cleanupOrphanImages(drafts)
+        }
     }
 
     fun get(id: Long): Draft? = drafts.firstOrNull { it.id == id }
 
-    /** 新增或覆盖（同 id）一份草稿；返回是否写入成功 */
+    /** 新增或覆盖（同 id）一份草稿；返回是否受理写入 */
     fun save(draft: Draft): Boolean {
         val next = (drafts.filterNot { it.id == draft.id } + draft)
             .sortedByDescending { it.savedAt }
             .take(MAX_DRAFTS)
         drafts = next
-        return persist(next)
+        return enqueuePersist(next)
     }
 
     fun delete(id: Long) {
         val next = drafts.filterNot { it.id == id }
         drafts = next
-        persist(next)
+        enqueuePersist(next)
     }
 
     fun clear() {
         drafts = emptyList()
-        persist(emptyList())
+        enqueuePersist(emptyList())
+    }
+
+    /** 入队串行持久化；不阻塞 UI 线程，删除/清理也按队列顺序执行 */
+    private fun enqueuePersist(list: List<Draft>): Boolean {
+        if (appContext == null) return false
+        io.execute {
+            runCatchingCancellable {
+                persist(list)
+                cleanupOrphanImages(list)
+            }
+        }
+        return true
+    }
+
+    /** 删除 files/draft_images 里已不被任何草稿引用、且超过宽限期的本地图片 */
+    private fun cleanupOrphanImages(list: List<Draft>) {
+        val ctx = appContext ?: return
+        val dir = File(ctx.filesDir, IMAGE_DIR)
+        if (!dir.exists()) return
+        val keep = list.flatMap { d ->
+            d.images.mapNotNull { img ->
+                img.path.takeIf { it.isNotBlank() }?.let { p ->
+                    runCatchingCancellable { File(p).canonicalPath }.getOrNull()
+                }
+            }
+        }.toSet()
+        val now = System.currentTimeMillis()
+        dir.listFiles()?.forEach { f ->
+            if (!f.isFile) return@forEach
+            if (now - f.lastModified() < ORPHAN_GRACE_MS) return@forEach
+            runCatchingCancellable {
+                if (f.canonicalPath !in keep) f.delete()
+            }
+        }
     }
 
     private fun prefs() = appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private fun load(): List<Draft> {
         val raw = CryptoBox.decrypt(prefs()?.getString(KEY, null)) ?: return emptyList()
-        return runCatching {
+        return runCatchingCancellable {
             val arr = JSONArray(raw)
             (0 until arr.length()).mapNotNull { i ->
                 val o = arr.optJSONObject(i) ?: return@mapNotNull null
@@ -134,7 +181,7 @@ object DraftStore {
     }
 
     private fun persist(list: List<Draft>): Boolean {
-        return runCatching {
+        return runCatchingCancellable {
             val arr = JSONArray()
             list.forEach { d ->
                 val imgArr = JSONArray()

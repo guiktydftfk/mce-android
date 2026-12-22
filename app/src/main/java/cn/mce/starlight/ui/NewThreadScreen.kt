@@ -93,6 +93,7 @@ import cn.mce.starlight.core.Draft
 import cn.mce.starlight.core.DraftImage
 import cn.mce.starlight.core.DraftStore
 import cn.mce.starlight.core.SessionStore
+import cn.mce.starlight.core.runCatchingCancellable
 import cn.mce.starlight.data.Boards
 import cn.mce.starlight.data.PersonalClient
 import cn.mce.starlight.data.PostActions
@@ -268,12 +269,12 @@ fun NewThreadScreen(
                 mainHandler.post { isOnline = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) }
             }
         }
-        isOnline = runCatching {
+        isOnline = runCatchingCancellable {
             val n = cm?.activeNetwork
             n != null && cm.getNetworkCapabilities(n)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
         }.getOrDefault(true)
-        runCatching { cm?.registerDefaultNetworkCallback(cb) }
-        onDispose { runCatching { cm?.unregisterNetworkCallback(cb) } }
+        runCatchingCancellable { cm?.registerDefaultNetworkCallback(cb) }
+        onDispose { runCatchingCancellable { cm?.unregisterNetworkCallback(cb) } }
     }
 
     val fid = selectedFid
@@ -386,7 +387,7 @@ fun NewThreadScreen(
         }
         // 本地留一份压缩后的图片：草稿恢复/预览用（来源 Uri 的临时授权重启后失效）
         val localFile = java.io.File(java.io.File(context.filesDir, "draft_images").apply { mkdirs() }, "img_${item.key}.jpg")
-        val savedLocal = runCatching { localFile.outputStream().use { it.write(bytes) }; true }.getOrDefault(false)
+        val savedLocal = runCatchingCancellable { localFile.outputStream().use { it.write(bytes) }; true }.getOrDefault(false)
         updateImage(item.key) {
             it.copy(
                 uploading = false,
@@ -577,7 +578,7 @@ fun NewThreadScreen(
         }
         val id = draftId ?: System.currentTimeMillis()
         // v0.4.10：草稿补全分类 / 图片 / 高级选项 / 光标，强杀后可完整恢复
-        val ok = runCatching {
+        val ok = runCatchingCancellable {
             DraftStore.save(
                 Draft(
                     id = id,
@@ -747,7 +748,7 @@ fun NewThreadScreen(
                 else -> "有图片上传失败，请重试或删除后再发布"
             }
             scope.launch {
-                runCatching {
+                runCatchingCancellable {
                     when (field) {
                         "title", "category" -> pageScroll.animateScrollTo(0)
                         "body" -> {
@@ -1013,7 +1014,7 @@ fun NewThreadScreen(
                 .heightIn(min = 160.dp, max = maxBodyHeight)
                 .focusRequester(bodyFocus)
                 .bringIntoViewRequester(bodyBiv)
-                .onFocusChanged { if (it.isFocused) scope.launch { runCatching { bodyBiv.bringIntoView() } } },
+                .onFocusChanged { if (it.isFocused) scope.launch { runCatchingCancellable { bodyBiv.bringIntoView() } } },
             minLines = 5,
     // v0.4.0：编辑框内直接预览 BBCode 样式（加粗/斜体/下划线/颜色/链接），不用去预览页确认
     visualTransformation = BbcodeVisualTransformation(),
@@ -1417,7 +1418,7 @@ fun NewThreadScreen(
                             if (mentionContacts.isEmpty()) {
                                 mentionLoading = true
                                 scope.launch {
-                                    mentionContacts = runCatching { PersonalClient.loadPm(1) }.getOrDefault(emptyList())
+                                    mentionContacts = runCatchingCancellable { PersonalClient.loadPm(1) }.getOrDefault(emptyList())
                                     mentionLoading = false
                                 }
                             }

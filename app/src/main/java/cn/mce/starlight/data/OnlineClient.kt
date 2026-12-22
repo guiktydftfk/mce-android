@@ -1,5 +1,7 @@
 package cn.mce.starlight.data
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
@@ -44,7 +46,7 @@ object OnlineClient {
             "${Net.BASE}/forum.php?mod=online",
         )
         for (url in urls) {
-            val html = runCatching {
+            val html = runCatchingCancellable {
                 GenericPageClient.get(url, userAgent = Net.DESKTOP_UA, isolateCookies = true)
             }.getOrNull() ?: continue
             val page = parse(html, url)

@@ -1,5 +1,7 @@
 package cn.mce.starlight.data
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
@@ -30,7 +32,7 @@ object MagicClient {
     data class Section(val title: String?, val items: List<Item>)
 
     suspend fun load(path: String): List<Section> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val url = if (path.startsWith("http")) path else "$BASE/$path"
             val html = GenericPageClient.get(url)
             val doc = Jsoup.parse(html, url)

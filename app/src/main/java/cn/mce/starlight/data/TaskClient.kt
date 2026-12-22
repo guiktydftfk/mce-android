@@ -1,5 +1,7 @@
 ﻿package cn.mce.starlight.data
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
@@ -61,7 +63,7 @@ object TaskClient {
 
     /** 申请任务（v0.3.3 批 4：按响应判定，不再"GET 成功就算申请成功"） */
     suspend fun apply(task: TaskItem): Pair<Boolean, String> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val resp = GenericPageClient.get(task.applyUrl)
             DiscuzResponse.judge(
                 resp,

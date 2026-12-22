@@ -1,5 +1,7 @@
 package cn.mce.starlight.data
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
@@ -48,7 +50,7 @@ object PostEditClient {
 
     /** 拉取编辑页并解析（供编辑弹窗预填 BBCode） */
     suspend fun loadForm(tid: Int, pid: Int): EditForm? = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val url = "${Net.BASE}/forum.php?mod=post&action=edit&tid=$tid&pid=$pid&mobile=no"
             val page = GenericPageClient.get(url, userAgent = Net.DESKTOP_UA, isolateCookies = true)
             parse(page)
@@ -58,7 +60,7 @@ object PostEditClient {
     /** 拉取编辑页 → 解析 → 原样提交 */
     suspend fun submit(tid: Int, pid: Int, subject: String, message: String): PostActions.Result =
         withContext(Dispatchers.IO) {
-            runCatching {
+            runCatchingCancellable {
                 val url = "${Net.BASE}/forum.php?mod=post&action=edit&tid=$tid&pid=$pid&mobile=no"
                 val page = GenericPageClient.get(url, userAgent = Net.DESKTOP_UA, isolateCookies = true)
                 val form = parse(page) ?: return@withContext PostActions.Result(false, "编辑表单解析失败（可能未登录或帖子不可编辑）")

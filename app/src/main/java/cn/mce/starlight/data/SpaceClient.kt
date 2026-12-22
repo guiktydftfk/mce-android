@@ -1,5 +1,7 @@
 package cn.mce.starlight.data
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
@@ -27,28 +29,28 @@ object SpaceClient {
 
     private suspend fun fetchDesktop(uid: Int, doWhat: String): String? {
         val desktopUrl = "${Net.BASE}/home.php?mod=space&uid=$uid&do=$doWhat&mobile=no"
-        val desktop = runCatching {
+        val desktop = runCatchingCancellable {
             GenericPageClient.get(desktopUrl, userAgent = Net.DESKTOP_UA, isolateCookies = true)
         }.getOrNull()
         if (!desktop.isNullOrBlank()) return desktop
         val mobileUrl = "${Net.BASE}/home.php?mod=space&uid=$uid&do=$doWhat"
-        return runCatching { GenericPageClient.get(mobileUrl) }.getOrNull()
+        return runCatchingCancellable { GenericPageClient.get(mobileUrl) }.getOrNull()
     }
 
     suspend fun loadBlogs(uid: Int): List<BlogItem> = withContext(Dispatchers.IO) {
-        runCatching { fetchDesktop(uid, "blog")?.let { parseBlogs(it) } }.getOrNull().orEmpty()
+        runCatchingCancellable { fetchDesktop(uid, "blog")?.let { parseBlogs(it) } }.getOrNull().orEmpty()
     }
 
     suspend fun loadAlbums(uid: Int): List<AlbumItem> = withContext(Dispatchers.IO) {
-        runCatching { fetchDesktop(uid, "album")?.let { parseAlbums(it) } }.getOrNull().orEmpty()
+        runCatchingCancellable { fetchDesktop(uid, "album")?.let { parseAlbums(it) } }.getOrNull().orEmpty()
     }
 
     suspend fun loadWall(uid: Int): List<WallItem> = withContext(Dispatchers.IO) {
-        runCatching { fetchDesktop(uid, "wall")?.let { parseWall(it) } }.getOrNull().orEmpty()
+        runCatchingCancellable { fetchDesktop(uid, "wall")?.let { parseWall(it) } }.getOrNull().orEmpty()
     }
 
     suspend fun loadVisitors(uid: Int): List<VisitorItem> = withContext(Dispatchers.IO) {
-        runCatching { fetchDesktop(uid, "visitor")?.let { parseVisitors(it) } }.getOrNull().orEmpty()
+        runCatchingCancellable { fetchDesktop(uid, "visitor")?.let { parseVisitors(it) } }.getOrNull().orEmpty()
     }
 
     // ---------------- 解析（internal 方便单测） ----------------

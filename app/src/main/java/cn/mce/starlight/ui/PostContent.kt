@@ -1,6 +1,8 @@
 @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package cn.mce.starlight.ui
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import android.net.Uri
@@ -445,7 +447,7 @@ internal fun PostTextBlock(block: ContentBlock.Text) {
     val uriHandler = LocalUriHandler.current
     val onUrlClick: (Int) -> Unit = { offset ->
         urlRanges.firstOrNull { offset >= it.first && offset < it.second }?.let { (_, _, url) ->
-            runCatching { uriHandler.openUri(url) }
+            runCatchingCancellable { uriHandler.openUri(url) }
         }
     }
     val textStyle = if (block.kind == TextKind.Quote) {
@@ -583,13 +585,13 @@ internal fun PostMediaBlock(block: ContentBlock.Media) {
         MediaKind.Audio -> "🎵"
         else -> "🎬"
     }
-    val host = runCatching { android.net.Uri.parse(block.url).host }.getOrNull() ?: block.url
+    val host = runCatchingCancellable { android.net.Uri.parse(block.url).host }.getOrNull() ?: block.url
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
             .clickable {
-                runCatching {
+                runCatchingCancellable {
                     ctx.startActivity(
                         android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(block.url)),
                     )

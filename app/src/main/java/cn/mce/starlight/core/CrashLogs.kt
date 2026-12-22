@@ -20,14 +20,14 @@ object CrashLogs {
         val lines: List<String>,
     )
 
-    fun entries(context: Context): List<Entry> = runCatching {
+    fun entries(context: Context): List<Entry> = runCatchingCancellable {
         val dir = File(context.filesDir, "crashes")
         if (!dir.isDirectory) return emptyList()
         dir.listFiles().orEmpty()
             .filter { it.isFile && it.name.endsWith(".txt") }
             .sortedByDescending { it.name }
             .mapNotNull { f ->
-                val raw = runCatching { f.readText() }.getOrNull() ?: return@mapNotNull null
+                val raw = runCatchingCancellable { f.readText() }.getOrNull() ?: return@mapNotNull null
                 val text = (CryptoBox.decrypt(raw) ?: raw).replace("\r\n", "\n")
                 val lines = text.lines().filter { it.isNotBlank() }
                 val time = lines.firstOrNull { it.startsWith("time=") }?.removePrefix("time=")?.trim()
@@ -43,7 +43,7 @@ object CrashLogs {
     }.getOrDefault(emptyList())
 
     fun clearAll(context: Context) {
-        runCatching {
+        runCatchingCancellable {
             File(context.filesDir, "crashes").listFiles()?.forEach { it.delete() }
             DiagLog.clearCrash()
         }

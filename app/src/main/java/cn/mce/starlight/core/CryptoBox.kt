@@ -39,7 +39,7 @@ object CryptoBox {
     /** 加密明文；Keystore 不可用时原样返回（调用方仍可正常工作） */
     fun encrypt(plain: String): String {
         val key = keyOrNull() ?: return plain
-        return runCatching {
+        return runCatchingCancellable {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.ENCRYPT_MODE, key)
             val iv = cipher.iv
@@ -59,7 +59,7 @@ object CryptoBox {
         if (stored == null) return null
         if (!stored.startsWith(PREFIX)) return stored
         val key = keyOrNull() ?: return null
-        return runCatching {
+        return runCatchingCancellable {
             val bytes = Base64.decode(stored.substring(PREFIX.length), Base64.NO_WRAP)
             if (bytes.size <= IV_LEN) return null
             val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -71,7 +71,7 @@ object CryptoBox {
     private fun keyOrNull(): SecretKey? {
         cachedKey?.let { return it }
         if (keystoreBroken) return null
-        return runCatching {
+        return runCatchingCancellable {
             val keyStore = KeyStore.getInstance(KEYSTORE)
             keyStore.load(null)
             (keyStore.getKey(ALIAS, null) as? SecretKey) ?: generateKey()

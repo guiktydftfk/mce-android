@@ -1,5 +1,7 @@
 package cn.mce.starlight.ui
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.ParagraphStyle
@@ -117,7 +119,7 @@ class BbcodeVisualTransformation : VisualTransformation {
     private fun parseColor(raw: String): Color? {
         val v = raw.trim()
         if (v.isEmpty()) return null
-        return runCatching { Color(android.graphics.Color.parseColor(v)) }.getOrNull()
+        return runCatchingCancellable { Color(android.graphics.Color.parseColor(v)) }.getOrNull()
     }
 
     /**

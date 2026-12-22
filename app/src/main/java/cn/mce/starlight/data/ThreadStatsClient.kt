@@ -1,5 +1,7 @@
 package cn.mce.starlight.data
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -19,10 +21,10 @@ object ThreadStatsClient {
     }
 
     suspend fun replyCount(tid: Int): Int? = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val url = "${Net.BASE}/forum.php?mod=viewthread&tid=$tid&mobile=2"
             val html = GenericPageClient.get(url)
-            if (GenericPageClient.isBlockedPage(html)) return@runCatching null
+            if (GenericPageClient.isBlockedPage(html)) return@runCatchingCancellable null
             parseReplyCount(org.jsoup.Jsoup.parse(html).text())
         }.getOrNull()
     }

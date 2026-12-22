@@ -20,14 +20,14 @@ object SplashImageStore {
     }
 
     /** 从相册选择后保存（返回是否成功） */
-    fun save(ctx: Context, uri: Uri): Boolean = runCatching {
+    fun save(ctx: Context, uri: Uri): Boolean = runCatchingCancellable {
         val target = File(dir(ctx), "splash.jpg")
         ctx.contentResolver.openInputStream(uri)?.use { input ->
             target.outputStream().use { out -> input.copyTo(out) }
         } != null
     }.getOrDefault(false)
 
-    fun clear(ctx: Context): Boolean = runCatching {
+    fun clear(ctx: Context): Boolean = runCatchingCancellable {
         File(dir(ctx), "splash.jpg").delete()
     }.getOrDefault(false)
 }

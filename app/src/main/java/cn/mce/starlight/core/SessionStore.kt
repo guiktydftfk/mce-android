@@ -52,7 +52,7 @@ object SessionStore {
             return@withContext false
         }
 
-        val profileHtml = runCatching { GenericPageClient.get(PROFILE_URL) }.getOrNull()
+        val profileHtml = runCatchingCancellable { GenericPageClient.get(PROFILE_URL) }.getOrNull()
             ?: return@withContext null // 网络失败：保持现状，不误判踢人
 
         val doc = Jsoup.parse(profileHtml, Net.BASE)

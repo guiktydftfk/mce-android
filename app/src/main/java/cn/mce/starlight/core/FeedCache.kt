@@ -74,7 +74,7 @@ object FeedCache {
     @Synchronized
     fun clear() {
         memory.clear()
-        runCatching { dir?.let { File(it, FILE_NAME).delete() } }
+        runCatchingCancellable { dir?.let { File(it, FILE_NAME).delete() } }
     }
 
     private fun trim() {
@@ -89,9 +89,9 @@ object FeedCache {
         loaded = true
         val file = dir?.let { File(it, FILE_NAME) } ?: return
         if (!file.isFile) return
-        runCatching {
+        runCatchingCancellable {
             val root = JSONObject(file.readText())
-            val keys = root.names() ?: return@runCatching
+            val keys = root.names() ?: return@runCatchingCancellable
             for (i in 0 until keys.length()) {
                 val key = keys.getString(i)
                 val obj = root.optJSONObject(key) ?: continue
@@ -107,7 +107,7 @@ object FeedCache {
         val d = dir ?: return
         val snapshot = HashMap(memory)
         Thread {
-            runCatching {
+            runCatchingCancellable {
                 val root = JSONObject()
                 snapshot.forEach { (key, entry) ->
                     val obj = JSONObject()

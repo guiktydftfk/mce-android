@@ -1,5 +1,7 @@
 package cn.mce.starlight
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import android.app.Application
 import cn.mce.starlight.core.CookieJar
 import cn.mce.starlight.core.DiagLog
@@ -31,10 +33,10 @@ class MceApplication : Application(), ImageLoaderFactory {
         DiagLog.init(this)
         cn.mce.starlight.core.FavUpdateStore.init(this)
         cn.mce.starlight.core.DeviceIdentity.init(this)
-        runCatching {
+        runCatchingCancellable {
             val previous = Thread.getDefaultUncaughtExceptionHandler()
             Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-                runCatching { DiagLog.saveCrash(error) }
+                runCatchingCancellable { DiagLog.saveCrash(error) }
                 previous?.uncaughtException(thread, error)
             }
         }
@@ -58,18 +60,18 @@ class MceApplication : Application(), ImageLoaderFactory {
         // v0.4.1：启动预热放后台线程，减少首帧主线程工作（Cookie 清理/解密、首页缓存解析）
         // 兜底：清掉"强制电脑版模板"残留的 mobile Cookie（否则所有页面会按电脑版渲染、移动版解析全空）
         Thread {
-            runCatching { CookieJar.removeMobileCookies() }
-            runCatching { CookieJar.warmUp() }
-            runCatching { cn.mce.starlight.core.FeedCache.prewarm() }
+            runCatchingCancellable { CookieJar.removeMobileCookies() }
+            runCatchingCancellable { CookieJar.warmUp() }
+            runCatchingCancellable { cn.mce.starlight.core.FeedCache.prewarm() }
             // v0.4.1：把 Coil ImageLoader（OkHttp 构建 + 磁盘缓存）也放到后台线程初始化，首图不再卡主线程
-            runCatching { coil.Coil.imageLoader(this) }
+            runCatchingCancellable { coil.Coil.imageLoader(this) }
             // v0.4.1：全板块预热延迟到启动 3 秒后再做 —— 启动瞬间有登录探测/签到提醒/更新检查/消息刷新
             // 等请求在跑，若此时再并行打 30+ 个板块页会抢带宽，首屏内容明显变慢（弱网尤甚）。
-            runCatching {
+            runCatchingCancellable {
                 Thread.sleep(8000)
                 if (!cn.mce.starlight.core.SettingsStore.lowDataMode) {
                     kotlinx.coroutines.runBlocking {
-                        runCatching { cn.mce.starlight.data.HttpForumRepository.prewarmLatestAllBoards() }
+                        runCatchingCancellable { cn.mce.starlight.data.HttpForumRepository.prewarmLatestAllBoards() }
                     }
                 }
             }

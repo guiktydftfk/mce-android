@@ -1,5 +1,7 @@
 package cn.mce.starlight.ui
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,7 +55,7 @@ fun OnlineMembersScreen(
     LaunchedEffect(reloadKey) {
         error = null
         state = null
-        runCatching { OnlineClient.load() }
+        runCatchingCancellable { OnlineClient.load() }
             .onSuccess { state = it }
             .onFailure { error = UiError.friendly(it) }
     }

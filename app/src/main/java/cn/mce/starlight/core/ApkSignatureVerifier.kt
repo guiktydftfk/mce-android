@@ -16,10 +16,10 @@ import java.security.MessageDigest
  */
 object ApkSignatureVerifier {
 
-    fun isSameSignerAsInstalled(context: Context, apk: File): Boolean = runCatching {
+    fun isSameSignerAsInstalled(context: Context, apk: File): Boolean = runCatchingCancellable {
         val pm = context.packageManager
-        val expected = signerDigests(pm, context.packageName, apk = null) ?: return@runCatching false
-        val candidate = signerDigests(pm, context.packageName, apk = apk) ?: return@runCatching false
+        val expected = signerDigests(pm, context.packageName, apk = null) ?: return@runCatchingCancellable false
+        val candidate = signerDigests(pm, context.packageName, apk = apk) ?: return@runCatchingCancellable false
         expected.isNotEmpty() && expected == candidate
     }.getOrDefault(false)
 

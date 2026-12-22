@@ -1,5 +1,7 @@
 package cn.mce.starlight.ui
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import android.net.Uri
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
@@ -104,7 +106,7 @@ fun ScanScreen(
                             fileChooserParams: FileChooserParams?,
                         ): Boolean {
                             fileCallback = filePathCallback
-                            runCatching { pickImage.launch("image/*") }
+                            runCatchingCancellable { pickImage.launch("image/*") }
                             return true
                         }
                     }

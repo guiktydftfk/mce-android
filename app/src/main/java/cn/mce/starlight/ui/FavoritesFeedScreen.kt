@@ -1,5 +1,7 @@
 package cn.mce.starlight.ui
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,11 +62,11 @@ fun FavoritesFeedScreen(
     suspend fun load() {
         loading = true
         error = null
-        runCatching {
+        runCatchingCancellable {
             coroutineScope {
                 favorites.keys.take(12).map { fid ->
                     async {
-                        runCatching { HttpForumRepository().loadThreads(fid, 1) }
+                        runCatchingCancellable { HttpForumRepository().loadThreads(fid, 1) }
                             .getOrNull()?.threads.orEmpty()
                     }
                 }.awaitAll().flatten()

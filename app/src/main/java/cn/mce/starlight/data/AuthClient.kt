@@ -1,5 +1,7 @@
 package cn.mce.starlight.data
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import cn.mce.starlight.core.SessionStore
 import cn.mce.starlight.core.WebCookies
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +39,7 @@ object AuthClient {
                 return@withContext Result.Failure("请输入用户名和密码")
             }
 
-            val loginPage = runCatching {
+            val loginPage = runCatchingCancellable {
                 GenericPageClient.get("$BASE/member.php?mod=logging&action=login&mobile=2")
             }.getOrElse { return@withContext Result.Failure("网络错误：${it.message}") }
 
@@ -68,12 +70,12 @@ object AuthClient {
                 URLEncoder.encode(it.first, "UTF-8") + "=" + URLEncoder.encode(it.second, "UTF-8")
             }
 
-            val response = runCatching {
+            val response = runCatchingCancellable {
                 GenericPageClient.httpPost(action, body, WebCookies.cookieHeader())
             }.getOrElse { return@withContext Result.Failure("网络错误：${it.message}") }
 
             // 校验：论坛首页是否出现退出链接
-            val check = runCatching { GenericPageClient.get("$BASE/forum.php") }.getOrNull()
+            val check = runCatchingCancellable { GenericPageClient.get("$BASE/forum.php") }.getOrNull()
             val ok = check != null && (check.contains("action=logout") || check.contains("action=logout"))
 
             if (ok) {
@@ -100,7 +102,7 @@ object AuthClient {
         } catch (e: Exception) {
             // 离线/弱网也要能本地退出
         }
-        runCatching {
+        runCatchingCancellable {
             cn.mce.starlight.core.WebCookies.clear()
             SessionStore.clearAccountCaches()
             true

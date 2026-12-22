@@ -45,14 +45,14 @@ object ImageCompressor {
     ): ByteArray? {
         val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        runCatching {
+        runCatchingCancellable {
             resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
 
         var sample = 1
         while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxDimen) sample *= 2
-        val decoded = runCatching {
+        val decoded = runCatchingCancellable {
             resolver.openInputStream(uri)?.use {
                 BitmapFactory.decodeStream(
                     it,
@@ -66,7 +66,7 @@ object ImageCompressor {
         val longest = max(bitmap.width, bitmap.height)
         if (longest > maxDimen) {
             val ratio = maxDimen.toFloat() / longest
-            val scaled = runCatching {
+            val scaled = runCatchingCancellable {
                 Bitmap.createScaledBitmap(
                     bitmap,
                     (bitmap.width * ratio).toInt().coerceAtLeast(1),
@@ -88,7 +88,7 @@ object ImageCompressor {
         }
 
         val out = ByteArrayOutputStream()
-        val ok = runCatching {
+        val ok = runCatchingCancellable {
             bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
         }.getOrDefault(false)
         bitmap.recycle()
@@ -97,7 +97,7 @@ object ImageCompressor {
     }
 
     private fun applyExifOrientation(context: Context, uri: Uri, bitmap: Bitmap): Bitmap {
-        val orientation = runCatching {
+        val orientation = runCatchingCancellable {
             context.contentResolver.openInputStream(uri)?.use { input ->
                 ExifInterface(input).getAttributeInt(
                     ExifInterface.TAG_ORIENTATION,
@@ -122,7 +122,7 @@ object ImageCompressor {
             ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
             else -> return bitmap
         }
-        return runCatching {
+        return runCatchingCancellable {
             Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
         }.getOrDefault(bitmap)
     }

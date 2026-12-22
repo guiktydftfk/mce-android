@@ -62,7 +62,7 @@ object NotifyHelper {
             .setAutoCancel(true)
             .setContentIntent(pending)
             .build()
-        runCatching {
+        runCatchingCancellable {
             context.getSystemService(NotificationManager::class.java)?.notify(NOTIFY_ID, notification)
         }
     }
@@ -86,16 +86,16 @@ object NotifyHelper {
             .setAutoCancel(true)
             .setContentIntent(pending)
             .build()
-        runCatching {
+        runCatchingCancellable {
             context.getSystemService(NotificationManager::class.java)?.notify(NOTIFY_ID_NOTICE, notification)
         }
     }
 
     fun cancelNotice(context: Context) {
-        runCatching { context.getSystemService(NotificationManager::class.java)?.cancel(NOTIFY_ID_NOTICE) }
+        runCatchingCancellable { context.getSystemService(NotificationManager::class.java)?.cancel(NOTIFY_ID_NOTICE) }
     }
 
     fun cancel(context: Context) {
-        runCatching { context.getSystemService(NotificationManager::class.java)?.cancel(NOTIFY_ID) }
+        runCatchingCancellable { context.getSystemService(NotificationManager::class.java)?.cancel(NOTIFY_ID) }
     }
 }

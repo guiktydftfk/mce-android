@@ -1,6 +1,8 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package cn.mce.starlight.ui
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -145,8 +147,8 @@ fun SearchScreen(
         users = emptyList()
         scope.launch {
             // v0.4.11：新的一次搜索回到结果顶部（从帖子返回时不会触发 doSearch，位置保持）
-            runCatching { resultsState.requestScrollToItem(0) }
-            runCatching {
+            runCatchingCancellable { resultsState.requestScrollToItem(0) }
+            runCatchingCancellable {
                 if (mode == "user") {
                     users = SearchClient.searchUsers(keyword.trim())
                     if (users.isEmpty()) notice = "没有找到相关用户"
@@ -566,7 +568,7 @@ fun SearchScreen(
                                     loadingMore = true
                                     scope.launch {
                                         val next = searchPage + 1
-                                        val more = runCatching {
+                                        val more = runCatchingCancellable {
                                             if (!showAdvanced && author.isBlank() && boardIndex < 0 && daysIndex == 0) {
                                                 cn.mce.starlight.data.SearchClient.searchThreads(keyword.trim(), next)
                                             } else {

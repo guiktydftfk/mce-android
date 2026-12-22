@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.mce.starlight.core.SettingsStore
 import cn.mce.starlight.data.ForumPage
+import cn.mce.starlight.core.runCatchingCancellable
 import cn.mce.starlight.data.ThreadImageCache
 import cn.mce.starlight.data.ThreadSummary
 import kotlinx.coroutines.delay
@@ -179,7 +180,7 @@ fun PagedThreadList(
 
     // v0.4.1：从帖子返回列表时回到顶部（旧实现只有刷新才回顶）
     LaunchedEffect(scrollToTopKey) {
-        if (scrollToTopKey > 0) runCatching { listState.requestScrollToItem(0) }
+        if (scrollToTopKey > 0) runCatchingCancellable { listState.requestScrollToItem(0) }
     }
 
     // v0.3.7：缩略图改为「列表级 + 滚动停止后再抓」。
@@ -203,7 +204,7 @@ fun PagedThreadList(
             if (thumbs.containsKey(thread.id)) continue
             // v0.4.8：列表页自带的缩略图直接用（快）；没有才回退到「抓帖子页解析首图」
             val url = thread.thumbUrl
-                ?: runCatching { ThreadImageCache.firstImage(thread.id) }.getOrNull()
+                ?: runCatchingCancellable { ThreadImageCache.firstImage(thread.id) }.getOrNull()
             thumbs[thread.id] = url.orEmpty() // 空串 = 已查过、该帖没有图
         }
     }
@@ -236,7 +237,7 @@ fun PagedThreadList(
         val gen = ++st.generation
         st.loading = st.items.isEmpty()
         st.error = null
-        runCatching { loader(1) }
+        runCatchingCancellable { loader(1) }
             .onSuccess { page ->
                 if (gen != st.generation) return@onSuccess
                 st.page = 1
@@ -269,7 +270,7 @@ fun PagedThreadList(
         while (attempts < 3 && gen == st.generation && st.hasNext) {
             attempts++
             var added = false
-            runCatching { loader(st.page + 1) }
+            runCatchingCancellable { loader(st.page + 1) }
                 .onSuccess { page ->
                     if (gen != st.generation) return@onSuccess
                     if (page.threads.isEmpty()) {
@@ -293,7 +294,7 @@ fun PagedThreadList(
         st.refreshing = true
         scope.launch {
             val gen = ++st.generation
-            runCatching { loader(1) }
+            runCatchingCancellable { loader(1) }
                 .onSuccess { page ->
                     if (gen != st.generation) {
                         st.refreshing = false
@@ -305,7 +306,7 @@ fun PagedThreadList(
                     st.error = null
                     st.message = null
                     onFirstPage?.invoke(page)
-                    runCatching { listState.requestScrollToItem(0) }
+                    runCatchingCancellable { listState.requestScrollToItem(0) }
                 }
                 .onFailure {
                     if (gen == st.generation) st.message = "刷新失败：" + (cn.mce.starlight.core.UiError.friendly(it))

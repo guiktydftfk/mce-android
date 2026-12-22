@@ -1,5 +1,7 @@
 ﻿package cn.mce.starlight.data
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
@@ -37,7 +39,7 @@ object ProfileEditClient {
 
     suspend fun load(op: String = ""): EditForm? = withContext(Dispatchers.IO) {
         val URL = if (op.isBlank()) BASE_URL else "$BASE_URL&op=$op"
-        runCatching {
+        runCatchingCancellable {
             val html = GenericPageClient.get(URL)
             val doc = Jsoup.parse(html, URL)
 
@@ -115,7 +117,7 @@ object ProfileEditClient {
             var anyOk = false
             var failure: String? = null
             form.sections.forEach { section ->
-                runCatching {
+                runCatchingCancellable {
                     val merged = section.fields.associate { field ->
                         field.name to (values[field.name] ?: field.value)
                     }

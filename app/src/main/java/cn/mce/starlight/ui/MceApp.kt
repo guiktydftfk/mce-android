@@ -1,5 +1,6 @@
 package cn.mce.starlight.ui
 
+import cn.mce.starlight.core.runCatchingCancellable
 import android.app.Activity
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -322,7 +323,7 @@ fun MceApp() {
                 if (!expectedSha.isNullOrBlank()) {
                     val actualSha = UpdateClient.sha256Of(file)
                     if (!actualSha.equals(expectedSha, ignoreCase = true)) {
-                        runCatching { file.delete() }
+                        runCatchingCancellable { file.delete() }
                         updateDownloading = false
                         updateError = "更新包校验失败（SHA-256 不匹配），已删除，请重试"
                         updateRelease = release
@@ -332,7 +333,7 @@ fun MceApp() {
                 // v0.4.22：再校验 APK 签名证书必须与当前应用一致；即使清单/镜像被替换，
                 // 也不能把其他签名的安装包交给系统安装器。
                 if (!cn.mce.starlight.core.ApkSignatureVerifier.isSameSignerAsInstalled(context, file)) {
-                    runCatching { file.delete() }
+                    runCatchingCancellable { file.delete() }
                     updateDownloading = false
                     updateError = "更新包签名校验失败（与当前应用签名不一致），已删除，请重试"
                     updateRelease = release
@@ -385,8 +386,9 @@ fun MceApp() {
                         if (started) appToast = "紧急更新 ${release.versionName}：正在自动下载…"
                     } else if (release.emergency) {
                         // 该紧急版本已自动处理过：不再重复下载 / 弹安装器
-                    } else if (SettingsStore.isUpdateSnoozed()) {
-                        // 用户暂停了更新：普通更新在暂停期内不打扰（紧急推送已在上面优先处理）
+                    } else if (SettingsStore.isUpdateSnoozed() && silent) {
+                        // 用户暂停了自动检查：自动检查在暂停期内不打扰；
+                        // v0.4.23：手动点「检查更新」仍然展示结果，不被暂停拦截
                     } else if (deferDialog) {
                         // v0.4.1：启动后台检查到更新 → 先不弹，记下版本号；
                         // 等用户「第二次进入首页」或「下次打开软件」时再弹
@@ -437,12 +439,12 @@ fun MceApp() {
             java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) >=
             SettingsStore.signinReminderHour
         ) {
-            runCatching { cn.mce.starlight.data.SigninClient.loadStateOnly() }.getOrNull()?.let { s ->
+            runCatchingCancellable { cn.mce.starlight.data.SigninClient.loadStateOnly() }.getOrNull()?.let { s ->
                 if (!s.alreadySigned) showSigninReminder = true
             }
         }
         val msgStart = System.currentTimeMillis()
-        runCatching { cn.mce.starlight.core.MessageCenter.refresh(fromLaunch = true) }
+        runCatchingCancellable { cn.mce.starlight.core.MessageCenter.refresh(fromLaunch = true) }
         DiagStats.recordStartup("消息刷新", System.currentTimeMillis() - msgStart)
         kotlinx.coroutines.delay(3000)
         // 上次启动已发现更新 → 本次直接弹；否则本次只后台检查，等用户第二次回到首页再弹
@@ -488,7 +490,7 @@ fun MceApp() {
                 val now = System.currentTimeMillis()
                 if (now - lastMessageCheckAt > 30_000L) {
                     lastMessageCheckAt = now
-                    scope.launch { runCatching { cn.mce.starlight.core.MessageCenter.refresh() } }
+                    scope.launch { runCatchingCancellable { cn.mce.starlight.core.MessageCenter.refresh() } }
                 }
             }
         }
@@ -1186,7 +1188,7 @@ fun MceApp() {
                         .statusBarsPadding(),
                     onClick = {
                         // 点提示条进消息页 → 视为已看过，清角标并记下签名，避免回前台又弹
-                        scope.launch { runCatching { cn.mce.starlight.core.MessageCenter.markAllSeen() } }
+                        scope.launch { runCatchingCancellable { cn.mce.starlight.core.MessageCenter.markAllSeen() } }
                         dest = Dest.Notice
                         stack = emptyList()
                     },

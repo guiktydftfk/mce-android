@@ -1,5 +1,7 @@
 package cn.mce.starlight.ui
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -86,21 +88,21 @@ fun PmChatScreen(
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     suspend fun load(scrollToEnd: Boolean = true) {
-        runCatching { PersonalClient.loadPmChat(touid) }
+        runCatchingCancellable { PersonalClient.loadPmChat(touid) }
             .onSuccess {
                 chat = it
                 error = null
                 // v0.4.1：打开会话即记「已读签名」（论坛侧读完仍返回未读），并刷新未读角标
                 // v0.4.3：优先用「私信列表里的签名」——与 PmReadStore.overlay 判定完全一致，
                 // 避免用聊天正文推导出的签名和列表 preview 不一致 → 下次启动又被标未读/弹提醒。
-                val listSig = runCatching { cn.mce.starlight.core.MessageCenter.readSignatureFor(touid) }.getOrNull()
+                val listSig = runCatchingCancellable { cn.mce.starlight.core.MessageCenter.readSignatureFor(touid) }.getOrNull()
                 val last = it.messages.lastOrNull()
                 val chatSig = (last?.text?.trim().orEmpty().ifBlank { last?.time?.trim().orEmpty() }).take(120)
                 val sig = listSig?.takeIf { s -> s.isNotBlank() } ?: chatSig
                 if (touid > 0 && sig.isNotBlank()) {
                     cn.mce.starlight.core.PmReadStore.markRead(touid, sig)
                     scope.launch {
-                        runCatching {
+                        runCatchingCancellable {
                             cn.mce.starlight.core.MessageCenter.refresh(showBanner = false)
                         }
                     }
@@ -231,7 +233,7 @@ fun PmChatScreen(
                                         onClick = { offset ->
                                             annotated.getStringAnnotations("PM_LINK", offset, offset)
                                                 .firstOrNull()
-                                                ?.let { a -> runCatching { uriHandler.openUri(a.item) } }
+                                                ?.let { a -> runCatchingCancellable { uriHandler.openUri(a.item) } }
                                         },
                                     )
                                     }

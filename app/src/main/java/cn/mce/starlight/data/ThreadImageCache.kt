@@ -1,5 +1,7 @@
 package cn.mce.starlight.data
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
@@ -95,10 +97,10 @@ object ThreadImageCache {
         }
     }
 
-    private fun fetch(tid: Int): String? = runCatching {
+    private fun fetch(tid: Int): String? = runCatchingCancellable {
         val pageUrl = "https://mce.msi.cn/forum.php?mod=viewthread&tid=$tid"
         val html = GenericPageClient.get(pageUrl)
-        if (GenericPageClient.isBlockedPage(html)) return@runCatching null
+        if (GenericPageClient.isBlockedPage(html)) return@runCatchingCancellable null
         ThreadDetailParser.firstImageUrl(html, pageUrl)
     }.getOrNull()
 

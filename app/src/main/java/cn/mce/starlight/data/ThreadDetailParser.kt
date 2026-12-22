@@ -1,5 +1,7 @@
 package cn.mce.starlight.data
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -144,7 +146,7 @@ object ThreadDetailParser {
      *       <td class="xi1"> + 2</td><td class="xg1">理由</td></tr>
      */
     fun parseRatingsFromHtml(html: String, baseUrl: String): ThreadRatings? =
-        runCatching { parseRatings(Jsoup.parse(html, baseUrl), baseUrl) }.getOrNull()
+        runCatchingCancellable { parseRatings(Jsoup.parse(html, baseUrl), baseUrl) }.getOrNull()
 
     fun parseRatings(doc: Document, baseUrl: String = Net.BASE): ThreadRatings? {
         val blocks = doc.select("dl.rate, dl[id^=ratelog_]")
@@ -633,7 +635,7 @@ object ThreadDetailParser {
             linkRuns.clear()
             sb.setLength(0)
             if (raw.isBlank()) return
-            runCatching {
+            runCatchingCancellable {
                 // 1) 规范化（与旧实现等价：[ \t]+\n → \n、\n{3,} → \n\n、trim）同时生成删除掩码
                 val keep = BooleanArray(raw.length) { true }
                 trailingSpaceNewlineRegex.findAll(raw).forEach { m ->
@@ -662,7 +664,7 @@ object ThreadDetailParser {
                 while (start < end && clean[start].isWhitespace()) start++
                 while (end > start && clean[end - 1].isWhitespace()) end--
                 var text = clean.substring(start, end)
-                if (text.isEmpty()) return@runCatching
+                if (text.isEmpty()) return@runCatchingCancellable
                 // 3) 重新映射样式区间，丢弃空区间并合并相邻同样式
                 val spans = mutableListOf<TextSpan>()
                 for (r in pending) {
@@ -704,7 +706,7 @@ object ThreadDetailParser {
                 }
                 hiddenKindOf(text)?.let { hk ->
                     blocks.add(ContentBlock.Hidden(hk, text))
-                    return@runCatching
+                    return@runCatchingCancellable
                 }
                 blocks.add(
                     ContentBlock.Text(

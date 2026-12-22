@@ -13,14 +13,14 @@ import android.content.Intent
 object AppLock {
 
     fun isDeviceSecure(context: Context): Boolean =
-        runCatching {
+        runCatchingCancellable {
             val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
             km?.isDeviceSecure == true
         }.getOrDefault(false)
 
     /** 系统解锁确认页（返回 RESULT_OK 表示验证通过） */
     fun unlockIntent(context: Context, title: String = "解锁 MCE 星光班"): Intent? =
-        runCatching {
+        runCatchingCancellable {
             val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
                 ?: return null
             km.createConfirmDeviceCredentialIntent(title, "请用设备锁屏密码 / 指纹解锁")

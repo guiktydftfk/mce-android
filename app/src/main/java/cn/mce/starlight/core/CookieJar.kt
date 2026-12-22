@@ -26,7 +26,7 @@ object CookieJar {
         prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         // v0.4.0：登录 Cookie 属于个人信息，落盘前用 Keystore AES-GCM 加密；
         // 旧版明文数据在后台线程静默迁移，不阻塞首帧。
-        Thread { runCatching { migrateToEncrypted() } }.apply { isDaemon = true }.start()
+        Thread { runCatchingCancellable { migrateToEncrypted() } }.apply { isDaemon = true }.start()
     }
 
     private fun store(): SharedPreferences? = prefs
@@ -53,7 +53,7 @@ object CookieJar {
      * 避免首次网络请求（图片/列表）时才在调用线程做 Keystore 解密。
      */
     fun warmUp() {
-        runCatching { header() }
+        runCatchingCancellable { header() }
     }
     fun all(): Map<String, String> {
         val p = store() ?: return emptyMap()
@@ -71,7 +71,7 @@ object CookieJar {
             if (!CryptoBox.isEncrypted(v)) entry.key to v else null
         }.toMap()
         if (plain.isEmpty()) {
-            Thread { runCatching { migrateToEncrypted() } }.apply { isDaemon = true }.start()
+            Thread { runCatchingCancellable { migrateToEncrypted() } }.apply { isDaemon = true }.start()
         }
         return plain
     }

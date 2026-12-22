@@ -1,5 +1,7 @@
 package cn.mce.starlight.data
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
@@ -62,7 +64,7 @@ object UserProfileClient {
     }
 
     suspend fun load(uid: Int?): Profile? = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val url = if (uid == null) "${Net.BASE}/home.php?mod=space&do=profile"
             else "${Net.BASE}/home.php?mod=space&uid=$uid&do=profile"
             val html = GenericPageClient.get(url)
@@ -104,7 +106,7 @@ object UserProfileClient {
             var desktopStats: Map<String, String> = emptyMap()
             if (realUid > 0) {
                 val desktopUrl = "${Net.BASE}/home.php?mod=space&uid=$realUid&do=profile&mobile=no"
-                runCatching {
+                runCatchingCancellable {
                     GenericPageClient.get(desktopUrl, userAgent = Net.DESKTOP_UA, isolateCookies = true)
                 }.getOrNull()?.let { desktopHtml ->
                     val desktopDoc = Jsoup.parse(desktopHtml, desktopUrl)

@@ -1,5 +1,7 @@
 package cn.mce.starlight.ui
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -71,7 +73,7 @@ fun SpaceScreen(
         val u = uid ?: run { error = "缺少用户 ID"; return }
         loading = true
         error = null
-        runCatching {
+        runCatchingCancellable {
             when (tab) {
                 "blog" -> blogs = SpaceClient.loadBlogs(u)
                 "album" -> albums = SpaceClient.loadAlbums(u)

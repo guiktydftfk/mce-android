@@ -1,5 +1,7 @@
 package cn.mce.starlight.data
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import cn.mce.starlight.core.WebCookies
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -125,7 +127,7 @@ object GenericPageClient {
      * 用 [DiscuzResponse] 判定。
      */
     suspend fun submit(form: PageBlock.Form): String? = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val cookie = WebCookies.cookieHeader()
             if (form.method.equals("post", true)) {
                 val body = form.fields
@@ -191,7 +193,7 @@ object GenericPageClient {
             once()
         } catch (e: IOException) {
             // 指数退避 600ms 后重试一次；仍失败则抛「网络较弱」友好文案（保留原始 cause 便于诊断）
-            runCatching { Thread.sleep(Net.RETRY_BACKOFF_MS) }
+            runCatchingCancellable { Thread.sleep(Net.RETRY_BACKOFF_MS) }
             try {
                 once()
             } catch (e2: IOException) {
@@ -260,7 +262,7 @@ object GenericPageClient {
                 if (code !in 200..299) throw IOException("HTTP $code")
                 return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             } finally {
-                runCatching { conn.disconnect() }
+                runCatchingCancellable { conn.disconnect() }
             }
         }
         throw IOException("too many redirects")
@@ -287,7 +289,7 @@ object GenericPageClient {
     }
     /** 保存响应 Cookie：只写入自建 CookieJar（v0.3.3 批 2 已删除 CookieManager 镜像/flush） */
     private fun storeCookies(url: String, conn: HttpURLConnection) {
-        runCatching {
+        runCatchingCancellable {
             val headers = conn.headerFields
                 .filterKeys { it?.equals("Set-Cookie", ignoreCase = true) == true }
                 .values.flatten()

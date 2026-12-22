@@ -1,5 +1,7 @@
 package cn.mce.starlight.ui
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -36,7 +38,7 @@ fun PostActionDialog(
         confirmButton = {
             TextButton(onClick = {
                 val link = "${Net.BASE}/forum.php?mod=viewthread&tid=$tid&pid=${post.pid}"
-                runCatching {
+                runCatchingCancellable {
                     val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
                         as android.content.ClipboardManager
                     cm.setPrimaryClip(android.content.ClipData.newPlainText("帖子链接", link))

@@ -1,5 +1,7 @@
 package cn.mce.starlight.data
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
@@ -13,7 +15,7 @@ object ThreadViewsClient {
 
     suspend fun load(fid: Int, page: Int = 1): Map<Int, Int> = withContext(Dispatchers.IO) {
         if (fid <= 0) return@withContext emptyMap()
-        runCatching {
+        runCatchingCancellable {
             val url = "${Net.BASE}/forum.php?mod=forumdisplay&fid=$fid&page=$page&mobile=no"
             val html = GenericPageClient.get(url, userAgent = Net.DESKTOP_UA, isolateCookies = true)
             cn.mce.starlight.core.DebugDump.dump("views_desktop_fid${fid}_p$page", html)

@@ -1,6 +1,8 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package cn.mce.starlight.ui
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -99,7 +101,7 @@ fun SettingsScreen(
         if (uri == null) return@rememberLauncherForActivityResult
         // v0.3.3 批 2：拷贝整张原图是 MB 级 IO，挪到 IO 协程（旧实现直接在 ActivityResult 主线程回调里 copyTo）
         scope.launch {
-            runCatching {
+            runCatchingCancellable {
                 val target = File(context.filesDir, "background.jpg")
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     context.contentResolver.openInputStream(uri)?.use { input ->
@@ -119,7 +121,7 @@ fun SettingsScreen(
 
     /** v0.4.8：清除自定义背景时删除本地图片文件（含历史 background_*.jpg 遗留） */
     fun clearBackgroundFiles() {
-        runCatching {
+        runCatchingCancellable {
             context.filesDir.listFiles()?.forEach { f ->
                 if (f.isFile && (f.name == "background.jpg" || (f.name.startsWith("background_") && f.name.endsWith(".jpg")))) {
                     f.delete()
@@ -447,7 +449,7 @@ fun SettingsScreen(
                         .clickable(enabled = splashFile != null) {
                             cn.mce.starlight.core.SplashImageStore.clear(context)
                             // 顺带清掉 splash 目录里可能残留的其它图片
-                            runCatching {
+                            runCatchingCancellable {
                                 java.io.File(context.filesDir, "splash").listFiles()?.forEach { f ->
                                     if (f.isFile) f.delete()
                                 }
@@ -697,7 +699,7 @@ fun SettingsScreen(
                         dismissButton = {
                             androidx.compose.foundation.layout.Row {
                                 androidx.compose.material3.TextButton(onClick = {
-                                    runCatching {
+                                    runCatchingCancellable {
                                         context.startActivity(
                                             android.content.Intent(
                                                 android.content.Intent.ACTION_DELETE,

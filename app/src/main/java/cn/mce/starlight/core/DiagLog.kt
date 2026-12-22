@@ -50,7 +50,7 @@ object DiagLog {
     /** 保存崩溃堆栈（只留最近一次） */
     fun saveCrash(error: Throwable) {
         val ctx = appContext ?: return
-        runCatching {
+        runCatchingCancellable {
             val text = buildString {
                 appendLine("time=" + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date()))
                 appendLine("device=" + DeviceIdentity.current())
@@ -63,7 +63,7 @@ object DiagLog {
     /** 读取最近一次崩溃（脱敏后逐行返回；无则空） */
     fun lastCrash(): List<String> {
         val ctx = appContext ?: return emptyList()
-        val raw = runCatching { File(ctx.filesDir, CRASH_FILE).takeIf { it.isFile }?.readText() }.getOrNull()
+        val raw = runCatchingCancellable { File(ctx.filesDir, CRASH_FILE).takeIf { it.isFile }?.readText() }.getOrNull()
             ?: return emptyList()
         val text = (CryptoBox.decrypt(raw) ?: raw).replace("\r\n", "\n")
         return text.lines().filter { it.isNotBlank() }.take(24).map { redact(it).take(300) }
@@ -71,7 +71,7 @@ object DiagLog {
 
     fun clearCrash() {
         val ctx = appContext ?: return
-        runCatching { File(ctx.filesDir, CRASH_FILE).delete() }
+        runCatchingCancellable { File(ctx.filesDir, CRASH_FILE).delete() }
     }
 
     /**

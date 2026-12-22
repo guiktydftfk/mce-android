@@ -1,5 +1,7 @@
 package cn.mce.starlight.data
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
@@ -42,12 +44,12 @@ object RateClient {
     data class LoadOutcome(val form: Form? = null, val message: String? = null)
 
     suspend fun loadForm(tid: Int, pid: Int): LoadOutcome = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val url = "$BASE/forum.php?mod=misc&action=rate&tid=$tid&pid=$pid" +
                 "&infloat=yes&handlekey=rate&inajax=1&ajaxtarget=fwin_content_rate"
             val raw = GenericPageClient.get(url)
             val html = raw.substringAfter("<![CDATA[").substringBefore("]]>")
-            if (html.isBlank()) return@runCatching LoadOutcome(message = "评分表单为空（可能未登录）")
+            if (html.isBlank()) return@runCatchingCancellable LoadOutcome(message = "评分表单为空（可能未登录）")
 
             val doc = Jsoup.parse(html, BASE)
             fun hidden(name: String) = doc.selectFirst("input[name=$name]")?.attr("value").orEmpty()
@@ -55,7 +57,7 @@ object RateClient {
             val formhash = hidden("formhash")
             if (formhash.isEmpty()) {
                 // 没有表单 = 服务端拒绝打开弹窗（重复评分 / 次数用尽 / 无权…），把原文带出去
-                return@runCatching LoadOutcome(
+                return@runCatchingCancellable LoadOutcome(
                     message = DiscuzResponse.failureMessage(raw)
                         ?: DiscuzResponse.failureMessage(html)
                         ?: "无法打开评分表单（可能未登录或无权评分）",
@@ -103,7 +105,7 @@ object RateClient {
         successText: String = "\u8bc4\u5206\u6210\u529f",
     ): Pair<Boolean, String> =
         withContext(Dispatchers.IO) {
-            runCatching {
+            runCatchingCancellable {
                 val body = listOf(
                     "formhash" to form.formhash,
                     "tid" to form.tid.toString(),

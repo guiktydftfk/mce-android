@@ -114,8 +114,8 @@ object MessageCenter {
 
     private suspend fun doRefresh(showBanner: Boolean, fromLaunch: Boolean) = coroutineScope {
             // v0.3.7：私信与提醒两条请求并行，冷启动少一个往返等待
-            val pmDeferred = async { runCatching { PersonalClient.loadPm(1) }.getOrNull() }
-            val noticesDeferred = async { runCatching { PersonalClient.loadNotices(1) }.getOrNull() }
+            val pmDeferred = async { runCatchingCancellable { PersonalClient.loadPm(1) }.getOrNull() }
+            val noticesDeferred = async { runCatchingCancellable { PersonalClient.loadNotices(1) }.getOrNull() }
 
             val pm = pmDeferred.await()
             // v0.4.1：刷新前先套用本地已读账本：已读会话不再算未读、也不再被判成「新消息」弹窗
@@ -189,12 +189,12 @@ object MessageCenter {
             unreadNotices = 0
             banner = null
             if (latestPmSig == null) {
-                runCatching { PersonalClient.loadPm(1) }.getOrNull()?.let {
+                runCatchingCancellable { PersonalClient.loadPm(1) }.getOrNull()?.let {
                     latestPmSig = MessageNotifyRules.encodeBaseline(pmBaselineOf(it))
                 }
             }
             if (latestNoticeSig == null) {
-                runCatching { PersonalClient.loadNotices(1) }.getOrNull()?.let {
+                runCatchingCancellable { PersonalClient.loadNotices(1) }.getOrNull()?.let {
                     latestNoticeSig = noticeStableKey(it.firstOrNull())
                 }
             }

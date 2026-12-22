@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import cn.mce.starlight.core.MessageCenter
+import cn.mce.starlight.core.runCatchingCancellable
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.mce.starlight.data.PersonalClient
@@ -140,10 +141,14 @@ fun MyRepliesScreen(
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var state by remember { mutableStateOf<PState<PersonalClient.ReplyItem>>(PState.Loading) }
     var refreshing by remember { mutableStateOf(false) }
+    var loadGen by remember { mutableStateOf(0) }
 
     suspend fun load(showLoading: Boolean = true) {
+        val gen = ++loadGen
         if (showLoading) state = PState.Loading
-        runCatching { PersonalClient.loadMyReplies(1) }
+        val result = runCatchingCancellable { PersonalClient.loadMyReplies(1) }
+        if (gen != loadGen) return
+        result
             .onSuccess { state = PState.Content(it) }
             .onFailure { e ->
                 if (!showLoading && state is PState.Content) {
@@ -253,14 +258,14 @@ fun FavoritesScreen(
     var favUpdates by remember { mutableStateOf<Map<Int, Int>>(emptyMap()) }
 
     suspend fun load() {
-        runCatching { PersonalClient.loadFavorites(1) }
+        runCatchingCancellable { PersonalClient.loadFavorites(1) }
             .onSuccess { page ->
                 state = PState.Content(page)
                 // v0.4.9：后台比对前 3 条收藏的回复数（减少打开收藏页时的后台请求量）
                 scope.launch {
                     val found = mutableMapOf<Int, Int>()
                     page.take(3).forEach { item ->
-                        val n = runCatching {
+                        val n = runCatchingCancellable {
                             cn.mce.starlight.data.ThreadStatsClient.replyCount(item.tid)
                         }.getOrNull() ?: return@forEach
                         val prev = cn.mce.starlight.core.FavUpdateStore.repliesOf(item.tid)
@@ -281,7 +286,7 @@ fun FavoritesScreen(
             val items = (state as? PState.Content)?.items.orEmpty().take(6)
             val repo = cn.mce.starlight.data.HttpForumRepository()
             items.forEach { item ->
-                runCatching {
+                runCatchingCancellable {
                     repo.cacheThreadHtml(
                         item.tid, 1,
                         cn.mce.starlight.data.Net.BASE + "/forum.php?mod=viewthread&tid=" + item.tid,
@@ -418,7 +423,7 @@ fun NoticesScreen(
         // 较早的「打赏/评分」提醒会整批消失（用户反馈"部分打赏不显示"）。
         val merged = LinkedHashMap<String, PersonalClient.NoticeItem>()
         for (page in 1..4) {
-            val items = runCatching { PersonalClient.loadNotices(page, noticeView) }.getOrNull()
+            val items = runCatchingCancellable { PersonalClient.loadNotices(page, noticeView) }.getOrNull()
             if (items == null) {
                 if (page == 1) {
                     noticeState = PState.Error("加载失败")
@@ -438,7 +443,7 @@ fun NoticesScreen(
     }
 
     suspend fun loadPm() {
-        runCatching { PersonalClient.loadPm(1) }
+        runCatchingCancellable { PersonalClient.loadPm(1) }
             .onSuccess {
                 // v0.4.1：列表先套本地已读账本，已读会话不再显示红点/角标
                 val overlaid = cn.mce.starlight.core.PmReadStore.overlay(it)
@@ -456,7 +461,7 @@ fun NoticesScreen(
     suspend fun loadMorePm() {
         pmLoadingMore = true
         val next = pmPage + 1
-        val more = runCatching { PersonalClient.loadPm(next) }.getOrDefault(emptyList())
+        val more = runCatchingCancellable { PersonalClient.loadPm(next) }.getOrDefault(emptyList())
         val cur = (pmState as? PState.Content)?.items.orEmpty()
         val seen = cur.mapTo(HashSet()) { it.touid }
         val merged = cur + more.filterNot { it.touid in seen }
@@ -611,7 +616,7 @@ fun NoticesScreen(
                 if (tab == 1 && MessageCenter.unreadPm > 0) {
                     TextButton(onClick = {
                         scope.launch {
-                            runCatching { PersonalClient.loadPm(1) }
+                            runCatchingCancellable { PersonalClient.loadPm(1) }
                                 .onSuccess { items ->
                                     cn.mce.starlight.core.PmReadStore.markAllRead(items)
                                     val effective = cn.mce.starlight.core.PmReadStore.overlay(items)

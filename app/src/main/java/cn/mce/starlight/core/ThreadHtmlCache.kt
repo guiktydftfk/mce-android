@@ -18,7 +18,7 @@ object ThreadHtmlCache {
 
     fun put(tid: Int, page: Int, html: String) {
         val d = dir() ?: return
-        runCatching {
+        runCatchingCancellable {
             d.mkdirs()
             File(d, "${tid}_$page.html").writeText(html)
             val files = d.listFiles()?.sortedByDescending { it.lastModified() }.orEmpty()
@@ -29,11 +29,11 @@ object ThreadHtmlCache {
     fun get(tid: Int, page: Int): String? {
         val d = dir() ?: return null
         val f = File(d, "${tid}_$page.html")
-        return runCatching { if (f.isFile && f.length() > 0) f.readText() else null }.getOrNull()
+        return runCatchingCancellable { if (f.isFile && f.length() > 0) f.readText() else null }.getOrNull()
     }
 
     /** v0.4.8：离线帖子缓存占用（字节） */
-    fun sizeBytes(): Long = runCatching {
+    fun sizeBytes(): Long = runCatchingCancellable {
         dir()?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
     }.getOrDefault(0L)
 

@@ -18,7 +18,7 @@ class MceWidgetProvider : AppWidgetProvider() {
 
     companion object {
         fun updateUnread(context: Context, unread: Int) {
-            runCatching {
+            runCatchingCancellable {
                 val mgr = AppWidgetManager.getInstance(context) ?: return
                 val ids = mgr.getAppWidgetIds(ComponentName(context, MceWidgetProvider::class.java))
                 ids.forEach { id -> mgr.updateAppWidget(id, buildViews(context, unread)) }

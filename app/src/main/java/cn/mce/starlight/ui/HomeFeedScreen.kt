@@ -1,5 +1,7 @@
 package cn.mce.starlight.ui
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -96,7 +98,7 @@ fun HomeFeedScreen(
             .forEach { fid ->
                 cn.mce.starlight.core.ThreadViewsCache.markFetching(fid)
                 bgScope.launch {
-                    val views = runCatching { cn.mce.starlight.data.ThreadViewsClient.load(fid, 1) }.getOrDefault(emptyMap())
+                    val views = runCatchingCancellable { cn.mce.starlight.data.ThreadViewsClient.load(fid, 1) }.getOrDefault(emptyMap())
                     if (views.isNotEmpty()) {
                         cn.mce.starlight.core.ThreadViewsCache.putAll(views)
                         viewsTick++
@@ -132,7 +134,7 @@ fun HomeFeedScreen(
                     val (base, mine) = coroutineScope {
                         val guideAsync = async { repo.loadGuide(view, page) }
                         val mineAsync = async {
-                            runCatching { repo.loadGuide("my", 1) }.getOrNull()
+                            runCatchingCancellable { repo.loadGuide("my", 1) }.getOrNull()
                         }
                         guideAsync.await() to mineAsync.await()
                     }
@@ -140,7 +142,7 @@ fun HomeFeedScreen(
                     if (allBoards == null) {
                         // 后台预热（不阻塞首屏）；下次下拉刷新就能合并全板块
                         bgScope.launch {
-                            runCatching { cn.mce.starlight.data.HttpForumRepository.prewarmLatestAllBoards() }
+                            runCatchingCancellable { cn.mce.starlight.data.HttpForumRepository.prewarmLatestAllBoards() }
                         }
                     }
                     cn.mce.starlight.core.DiagStats.recordStartup(

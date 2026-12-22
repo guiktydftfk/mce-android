@@ -15,7 +15,7 @@ object CustomEmojiStore {
 
     fun init(context: Context) {
         appCtx = context.applicationContext
-        runCatching { dir().mkdirs() }
+        runCatchingCancellable { dir().mkdirs() }
     }
 
     private fun dir(): File = File(requireNotNull(appCtx).filesDir, "custom_emoji")
@@ -23,7 +23,7 @@ object CustomEmojiStore {
     /** 本地表情图片（按加入时间排序） */
     fun list(): List<File> {
         val ctx = appCtx ?: return emptyList()
-        return runCatching {
+        return runCatchingCancellable {
             File(ctx.filesDir, "custom_emoji").listFiles()
                 ?.filter { it.isFile && it.length() > 0 }
                 ?.sortedBy { it.name }
@@ -32,7 +32,7 @@ object CustomEmojiStore {
     }
 
     /** 从 Uri 导入一张图片（复制到私有目录），返回保存后的文件 */
-    fun add(uri: Uri): File? = runCatching {
+    fun add(uri: Uri): File? = runCatchingCancellable {
         val ctx = appCtx ?: return null
         val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
         if (bytes.isEmpty() || bytes.size > 8 * 1024 * 1024) return null
@@ -42,5 +42,5 @@ object CustomEmojiStore {
         f
     }.getOrNull()
 
-    fun delete(file: File): Boolean = runCatching { file.delete() }.getOrDefault(false)
+    fun delete(file: File): Boolean = runCatchingCancellable { file.delete() }.getOrDefault(false)
 }

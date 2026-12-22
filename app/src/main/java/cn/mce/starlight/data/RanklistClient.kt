@@ -1,5 +1,7 @@
 ﻿package cn.mce.starlight.data
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
@@ -27,7 +29,7 @@ object RanklistClient {
     data class Tab(val name: String, val items: List<RankItem>)
 
     suspend fun load(): List<Tab> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val html = GenericPageClient.get("$BASE/misc.php?mod=ranklist")
             val doc = Jsoup.parse(html, "$BASE/misc.php?mod=ranklist")
 

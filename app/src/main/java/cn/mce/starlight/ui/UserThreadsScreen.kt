@@ -1,5 +1,7 @@
 package cn.mce.starlight.ui
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -69,7 +71,7 @@ fun UserThreadsScreen(
         if (loading || endReached) return
         loading = true
         error = null
-        runCatching { UserThreadsClient.load(uid, next) }
+        runCatchingCancellable { UserThreadsClient.load(uid, next) }
             .onSuccess { list ->
                 page = next
                 val known = items.mapTo(HashSet()) { it.tid }

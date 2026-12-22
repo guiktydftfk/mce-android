@@ -1,5 +1,7 @@
 package cn.mce.starlight.data
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
@@ -62,7 +64,7 @@ object ProfileClient {
             "home.php?mod=spacecp&ac=credit" to false,
         )
         for ((path, desktop) in candidates) {
-            val html = runCatching {
+            val html = runCatchingCancellable {
                 GenericPageClient.get(
                     Net.absolutize(path),
                     userAgent = if (desktop) Net.DESKTOP_UA else null,
@@ -85,7 +87,7 @@ object ProfileClient {
      */
     private suspend fun fetchDesktopStats(): Map<String, String> = withContext(Dispatchers.IO) {
         val labels = listOf("主题", "主题数", "回帖", "回帖数", "积分")
-        runCatching {
+        runCatchingCancellable {
             val html = GenericPageClient.get(
                 "$BASE/home.php?mod=space&do=profile&mobile=no",
                 userAgent = Net.DESKTOP_UA,
@@ -109,7 +111,7 @@ object ProfileClient {
      * 返回 null 表示页面没抓到或结构不认识，调用方退回旧逻辑。
      */
     private suspend fun fetchCreditInfo(): Pair<Int?, Int?>? = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val html = GenericPageClient.get(
                 "$BASE/home.php?mod=spacecp&ac=credit",
                 isolateCookies = true,
@@ -122,13 +124,13 @@ object ProfileClient {
                     .maxOrNull()
             val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA)
                 .format(java.util.Date())
-            val gain = ProfileCommon.creditTodayGain(doc, today) ?: return@runCatching null
+            val gain = ProfileCommon.creditTodayGain(doc, today) ?: return@runCatchingCancellable null
             points to gain
         }.getOrNull()
     }
 
     suspend fun load(): Profile? = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val html = GenericPageClient.get(URL)
             // v0.4.1 复核用：临时把资料页 HTML 落盘（验证后关闭）
             cn.mce.starlight.core.DebugDump.dump("profile", html)

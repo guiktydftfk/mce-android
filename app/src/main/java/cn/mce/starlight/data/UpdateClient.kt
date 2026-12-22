@@ -1,5 +1,7 @@
 package cn.mce.starlight.data
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -49,7 +51,7 @@ object UpdateClient {
         val isBeta: Boolean = false,
     )
 
-    private fun httpGet(url: String): String? = runCatching {
+    private fun httpGet(url: String): String? = runCatchingCancellable {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 12_000
             readTimeout = 20_000
@@ -65,14 +67,14 @@ object UpdateClient {
     }.getOrNull()
 
     /** 当前安装版本 */
-    fun currentVersionCode(context: Context): Int = runCatching {
+    fun currentVersionCode(context: Context): Int = runCatchingCancellable {
         context.packageManager.getPackageInfo(context.packageName, 0).let { info ->
             @Suppress("DEPRECATION")
             info.versionCode
         }
     }.getOrDefault(0)
 
-    fun currentVersionName(context: Context): String = runCatching {
+    fun currentVersionName(context: Context): String = runCatchingCancellable {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "?"
     }.getOrDefault("?")
 
@@ -120,7 +122,7 @@ object UpdateClient {
     suspend fun latestStable(context: Context): Release? = withContext(Dispatchers.IO) {
         for (manifestUrl in MANIFEST_URLS) {
             val body = httpGet(withTimestamp(manifestUrl)) ?: continue
-            val r = runCatching {
+            val r = runCatchingCancellable {
                 val json = JSONObject(body)
                 val code = json.optInt("versionCode", 0)
                 if (code <= 0) null else Release(
@@ -158,16 +160,16 @@ object UpdateClient {
         currentCode: Int,
         uid: Int?,
         canaryOptIn: Boolean,
-    ): Release? = runCatching {
+    ): Release? = runCatchingCancellable {
         val stable = parseManifest(body, currentCode)
         val canary = parseCanary(body, currentCode, uid, canaryOptIn)
         listOfNotNull(stable, canary).maxByOrNull { it.versionCode }
     }.getOrNull()
 
-    private fun parseManifest(body: String, currentCode: Int): Release? = runCatching {
+    private fun parseManifest(body: String, currentCode: Int): Release? = runCatchingCancellable {
         val json = JSONObject(body)
         val code = json.optInt("versionCode", 0)
-        if (code <= currentCode) return@runCatching null
+        if (code <= currentCode) return@runCatchingCancellable null
         Release(
             versionName = json.optString("versionName", "?"),
             versionCode = code,
@@ -184,19 +186,19 @@ object UpdateClient {
         currentCode: Int,
         uid: Int?,
         canaryOptIn: Boolean,
-    ): Release? = runCatching {
-        if (!canaryOptIn) return@runCatching null
-        if (uid == null || uid <= 0) return@runCatching null
+    ): Release? = runCatchingCancellable {
+        if (!canaryOptIn) return@runCatchingCancellable null
+        if (uid == null || uid <= 0) return@runCatchingCancellable null
         val json = JSONObject(body)
-        val c = json.optJSONObject("canary") ?: return@runCatching null
+        val c = json.optJSONObject("canary") ?: return@runCatchingCancellable null
         val code = c.optInt("versionCode", 0)
-        if (code <= currentCode) return@runCatching null
-        val uids = c.optJSONArray("uids") ?: return@runCatching null
+        if (code <= currentCode) return@runCatchingCancellable null
+        val uids = c.optJSONArray("uids") ?: return@runCatchingCancellable null
         var allowed = false
         for (i in 0 until uids.length()) {
             if (uids.optInt(i, -1) == uid) { allowed = true; break }
         }
-        if (!allowed) return@runCatching null
+        if (!allowed) return@runCatchingCancellable null
         Release(
             versionName = c.optString("versionName", "beta"),
             versionCode = code,
@@ -208,7 +210,7 @@ object UpdateClient {
         )
     }.getOrNull()
 
-    private fun parseGithubRelease(body: String, currentCode: Int): Release? = runCatching {
+    private fun parseGithubRelease(body: String, currentCode: Int): Release? = runCatchingCancellable {
         val json = JSONObject(body)
         val tag = json.optString("tag_name").trimStart('v', 'V')
         val notes = json.optString("body", "")
@@ -228,7 +230,7 @@ object UpdateClient {
         url: String,
         onProgress: (Int) -> Unit = {},
     ): File? = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val dir = File(context.cacheDir, "updates").apply { mkdirs() }
             val target = File(dir, "MCE-update.apk")
             if (target.exists()) target.delete()
@@ -239,7 +241,7 @@ object UpdateClient {
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", UA)
             }
-            if (conn.responseCode !in 200..299) return@runCatching null
+            if (conn.responseCode !in 200..299) return@runCatchingCancellable null
 
             val total = conn.contentLengthLong
             var read = 0L
@@ -278,7 +280,7 @@ object UpdateClient {
      * 失败时回退到旧版 ACTION_INSTALL_PACKAGE。
      */
     fun install(context: Context, apk: File): Boolean {
-        val uri: Uri = runCatching {
+        val uri: Uri = runCatchingCancellable {
             FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apk)
         }.getOrNull() ?: return false
 
@@ -287,18 +289,18 @@ object UpdateClient {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        if (runCatching { context.startActivity(viewIntent) }.isSuccess) return true
+        if (runCatchingCancellable { context.startActivity(viewIntent) }.isSuccess) return true
 
         val legacyIntent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
             data = uri
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        return runCatching { context.startActivity(legacyIntent) }.isSuccess
+        return runCatchingCancellable { context.startActivity(legacyIntent) }.isSuccess
     }
 
     /** v0.4.9：计算文件 SHA-256（十六进制小写） */
-    fun sha256Of(file: File): String = runCatching {
+    fun sha256Of(file: File): String = runCatchingCancellable {
         val md = java.security.MessageDigest.getInstance("SHA-256")
         file.inputStream().use { ins ->
             val buf = ByteArray(64 * 1024)

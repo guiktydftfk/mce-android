@@ -1,5 +1,7 @@
 package cn.mce.starlight.ui
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,7 +57,7 @@ fun TaskScreen(
 
     suspend fun load() {
         state = TaskState.Loading
-        runCatching { TaskClient.load() }
+        runCatchingCancellable { TaskClient.load() }
             .onSuccess {
                 state = TaskState.Content(it)
             }

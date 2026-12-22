@@ -1,5 +1,7 @@
 package cn.mce.starlight.data
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -26,7 +28,7 @@ class HttpForumRepository(
 
         /** 启动预热：后台拉一次全板块最新页填缓存，首页刷新直接命中 */
         suspend fun prewarmLatestAllBoards() {
-            runCatching { HttpForumRepository().loadLatestAllBoards() }
+            runCatchingCancellable { HttpForumRepository().loadLatestAllBoards() }
         }
     }
 
@@ -98,7 +100,7 @@ class HttpForumRepository(
     suspend fun cacheThreadHtml(tid: Int, page: Int, url: String): String = fetchThreadHtml(tid, page, url)
 
     private suspend fun fetchThreadHtml(tid: Int, page: Int, url: String): String =
-        runCatching { fetch(url).also { cn.mce.starlight.core.ThreadHtmlCache.put(tid, page, it) } }
+        runCatchingCancellable { fetch(url).also { cn.mce.starlight.core.ThreadHtmlCache.put(tid, page, it) } }
             .getOrElse { e ->
                 val cached = cn.mce.starlight.core.ThreadHtmlCache.get(tid, page)
                 if (cached != null) {
@@ -136,7 +138,7 @@ class HttpForumRepository(
         // 评分与阅读数都已有缓存 → 直接返回
         if (hit && haveViews) return@withContext cached
         val desktopUrl = "$baseHost/forum.php?mod=viewthread&tid=$tid&mobile=no"
-        val html = runCatching {
+        val html = runCatchingCancellable {
             GenericPageClient.get(
                 desktopUrl,
                 userAgent = Net.DESKTOP_UA,
@@ -150,7 +152,7 @@ class HttpForumRepository(
             ?.groupValues?.get(1)?.toIntOrNull()
             ?.let { putViews(tid, it) }
         if (hit) return@withContext cached
-        val parsed = runCatching { ThreadDetailParser.parseRatingsFromHtml(html, desktopUrl) }
+        val parsed = runCatchingCancellable { ThreadDetailParser.parseRatingsFromHtml(html, desktopUrl) }
             .onFailure { e -> cn.mce.starlight.core.DiagLog.record("ratings", e) }
             .getOrNull()
         putRatings(tid, parsed)
@@ -202,7 +204,7 @@ class HttpForumRepository(
                 val partial = fids.map { fid ->
                     async {
                         semaphore.withPermit {
-                            runCatching { loadThreads(fid, 1).threads }.getOrDefault(emptyList())
+                            runCatchingCancellable { loadThreads(fid, 1).threads }.getOrDefault(emptyList())
                         }
                     }
                 }.awaitAll().flatten()

@@ -1,5 +1,7 @@
 package cn.mce.starlight.data
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
@@ -29,7 +31,7 @@ object SocialClient {
 
     /** v0.4.8：处理好友请求（同意 / 拒绝），传入提醒里解析出的链接 */
     suspend fun respondFriendRequest(url: String): PostActions.Result = withContext(Dispatchers.IO) {
-        val html = runCatching {
+        val html = runCatchingCancellable {
             GenericPageClient.get(url, retryOnFailure = false)
         }.getOrNull()
             ?: return@withContext PostActions.Result(false, "网络较弱，请稍后重试")
@@ -41,7 +43,7 @@ object SocialClient {
     suspend fun claimMedal(medal: Medal): PostActions.Result = withContext(Dispatchers.IO) {
         val url = medal.claimUrl
             ?: return@withContext PostActions.Result(false, "该勋章暂不支持在客户端领取")
-        val html = runCatching {
+        val html = runCatchingCancellable {
             GenericPageClient.get(url, retryOnFailure = false)
         }.getOrNull()
             ?: return@withContext PostActions.Result(false, "网络较弱，请稍后重试")
@@ -64,7 +66,7 @@ object SocialClient {
 
     /** 勋章墙：只保留带勋章图标的条目 */
     suspend fun loadMedals(): List<Medal> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             // 已获得（我的勋章页）
             val earned = loadEarnedMedals()
             // 全量（勋章中心，含未获得 / 可领取）
@@ -96,7 +98,7 @@ object SocialClient {
             "$BASE/home.php?mod=space&do=medal",
         )
         for (u in urls) {
-            val html = runCatching { GenericPageClient.get(u) }.getOrNull() ?: continue
+            val html = runCatchingCancellable { GenericPageClient.get(u) }.getOrNull() ?: continue
             val doc = Jsoup.parse(html, u)
             val list = doc.select("a.medal_list img[src], img[src*=勋章]")
                 .mapNotNull { img ->
@@ -117,7 +119,7 @@ object SocialClient {
      */
     private fun loadMedalCenter(): List<Medal> {
         val url = "$BASE/home.php?mod=medal&mobile=no"
-        val html = runCatching {
+        val html = runCatchingCancellable {
             GenericPageClient.get(url, userAgent = Net.DESKTOP_UA, isolateCookies = true)
         }.getOrNull() ?: return emptyList()
         val doc = Jsoup.parse(html, url)
@@ -157,7 +159,7 @@ object SocialClient {
             "$BASE/home.php?mod=medal&mobile=no",
         )
         for ((idx, u) in urls.withIndex()) {
-            val html = runCatching {
+            val html = runCatchingCancellable {
                 GenericPageClient.get(u, userAgent = Net.DESKTOP_UA, isolateCookies = true)
             }.getOrNull() ?: continue
             cn.mce.starlight.core.DebugDump.dump("medals_desktop_$idx", html)
@@ -198,9 +200,9 @@ object SocialClient {
         )
         for (path in candidates) {
             val url = "$BASE/$path"
-            val pageHtml = runCatching { GenericPageClient.get(url) }.getOrNull() ?: continue
+            val pageHtml = runCatchingCancellable { GenericPageClient.get(url) }.getOrNull() ?: continue
             cn.mce.starlight.core.DebugDump.dump("friends_mobile", pageHtml)
-            val first = runCatching { parseFriendsHtml(pageHtml, url) }.getOrDefault(emptyList())
+            val first = runCatchingCancellable { parseFriendsHtml(pageHtml, url) }.getOrDefault(emptyList())
             if (first.isEmpty()) continue
             val merged = LinkedHashMap<Int, Friend>()
             first.forEach { merged[it.uid] = it }
@@ -215,8 +217,8 @@ object SocialClient {
                 guard++
                 val href = moreHref(curHtml, curUrl) ?: break
                 val pageUrl = if (href.contains("?")) "$href&page=$lastPage" else "$href?page=$lastPage"
-                val html = runCatching { GenericPageClient.get(pageUrl) }.getOrNull() ?: break
-                val batch = runCatching { parseFriendsHtml(html, pageUrl) }.getOrDefault(emptyList())
+                val html = runCatchingCancellable { GenericPageClient.get(pageUrl) }.getOrNull() ?: break
+                val batch = runCatchingCancellable { parseFriendsHtml(html, pageUrl) }.getOrDefault(emptyList())
                 batch.forEach { f -> merged.putIfAbsent(f.uid, f) }
                 curHtml = html
                 curUrl = pageUrl
@@ -228,15 +230,15 @@ object SocialClient {
             var fp = 2
             while (fp <= 8) {
                 val fbUrl = "$BASE/home.php?mod=space&do=friend&view=me&page=$fp"
-                val fbHtml = runCatching { GenericPageClient.get(fbUrl) }.getOrNull() ?: break
-                val batch = runCatching { parseFriendsHtml(fbHtml, fbUrl) }.getOrDefault(emptyList())
+                val fbHtml = runCatchingCancellable { GenericPageClient.get(fbUrl) }.getOrNull() ?: break
+                val batch = runCatchingCancellable { parseFriendsHtml(fbHtml, fbUrl) }.getOrDefault(emptyList())
                 val before = merged.size
                 batch.forEach { f -> merged.putIfAbsent(f.uid, f) }
                 if (merged.size == before) break
                 fp++
             }
             // v0.4.1：好友列表不带在线状态 —— 用「在线好友」页判断（不在其中 = 离线）
-            val onlineUids = runCatching { loadOnlineFriendUids() }.getOrDefault(emptySet())
+            val onlineUids = runCatchingCancellable { loadOnlineFriendUids() }.getOrDefault(emptySet())
             return@withContext merged.values.map { f -> f.copy(online = f.uid in onlineUids) }
         }
         emptyList()
@@ -272,7 +274,7 @@ object SocialClient {
             "$BASE/home.php?mod=space&do=friend&view=online&type=friend&mobile=no",
         )
         for (u in urls) {
-            val html = runCatching {
+            val html = runCatchingCancellable {
                 GenericPageClient.get(u, userAgent = if (u.contains("mobile=no")) Net.DESKTOP_UA else null, isolateCookies = true)
             }.getOrNull() ?: continue
             val doc = Jsoup.parse(html, u)

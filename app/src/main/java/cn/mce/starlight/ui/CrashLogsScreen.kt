@@ -1,5 +1,7 @@
 package cn.mce.starlight.ui
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -141,7 +143,7 @@ fun CrashLogsScreen(onMenu: () -> Unit) {
             },
             confirmButton = {
                 TextButton(onClick = {
-                    runCatching {
+                    runCatchingCancellable {
                         val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
                             as android.content.ClipboardManager
                         cm.setPrimaryClip(

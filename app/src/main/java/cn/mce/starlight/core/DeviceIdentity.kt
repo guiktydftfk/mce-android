@@ -30,7 +30,7 @@ object DeviceIdentity {
     /** 生成/读取当前设备标识（形如 M-2782-3f9a） */
     fun current(): String {
         val ctx = appContext
-        val hash = runCatching { shortHash(ctx) }.getOrNull() ?: "0000"
+        val hash = runCatchingCancellable { shortHash(ctx) }.getOrNull() ?: "0000"
         val uid = SessionStore.uid
         return formatId(uid, hash)
     }
@@ -43,7 +43,7 @@ object DeviceIdentity {
     }
 
     private fun shortHash(context: Context?): String {
-        val androidId = runCatching {
+        val androidId = runCatchingCancellable {
             Settings.Secure.getString(context?.contentResolver, Settings.Secure.ANDROID_ID)
         }.getOrNull().orEmpty()
         val salt = ensureSalt(context)

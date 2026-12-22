@@ -1,5 +1,7 @@
 package cn.mce.starlight.ui
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -29,7 +31,7 @@ object ShareCard {
         author: String,
         board: String,
         cover: Bitmap? = null,
-    ): android.net.Uri? = runCatching {
+    ): android.net.Uri? = runCatchingCancellable {
         val w = 900
         val h = 1200
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -133,14 +135,14 @@ object ShareCard {
         coverUrl: String?,
     ): android.net.Uri? {
         if (coverUrl.isNullOrBlank()) return create(ctx, tid, title, author, board, null)
-        val cover = runCatching {
+        val cover = runCatchingCancellable {
             val req = coil.request.ImageRequest.Builder(ctx)
                 .data(coverUrl)
                 .size(800, 420)
                 .allowHardware(false)
                 .build()
             val res = coil.Coil.imageLoader(ctx).execute(req)
-            val d = (res as? coil.request.SuccessResult)?.drawable ?: return@runCatching null
+            val d = (res as? coil.request.SuccessResult)?.drawable ?: return@runCatchingCancellable null
             val bw = d.intrinsicWidth.coerceAtLeast(1)
             val bh = d.intrinsicHeight.coerceAtLeast(1)
             val out = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)

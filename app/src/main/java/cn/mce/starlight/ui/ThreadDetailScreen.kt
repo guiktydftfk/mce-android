@@ -84,6 +84,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import cn.mce.starlight.core.runCatchingCancellable
 import cn.mce.starlight.data.TextKind
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.focus.FocusRequester
@@ -229,7 +230,7 @@ fun ThreadDetailScreen(
                         onClick = {
                             passwordBusy = true
                             scope.launch {
-                                val r = runCatching {
+                                val r = runCatchingCancellable {
                                     repo.submitThreadPassword(tid, d.passwordForm!!, passwordInput)
                                 }
                                 passwordBusy = false
@@ -263,6 +264,8 @@ fun ThreadDetailScreen(
     /** 当前弹窗是「赞赏楼主」(true) 还是「评分某楼」(false)，只用于成功提示文案 */
     var rateIsReward by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf(restored?.page ?: 1) }
+    // v0.4.23：请求代际号；刷新/回帖/评分并发时，旧响应不再覆盖新状态
+    var requestGen by remember(tid) { mutableStateOf(0) }
     var pollSubmitting by remember { mutableStateOf(false) }
 
     // v0.4.4：离开页面时保存阅读进度
@@ -305,9 +308,11 @@ fun ThreadDetailScreen(
         targetPage: Int = page,
         keepOnError: Boolean = false,
         noCache: Boolean = false,
-    ) {
-        runCatching { repo.loadThreadDetail(tid, targetPage, noCache) }
+    ): Int {
+        val gen = ++requestGen
+        runCatchingCancellable { repo.loadThreadDetail(tid, targetPage, noCache) }
             .onSuccess { d ->
+                if (gen != requestGen) return@onSuccess
                 cn.mce.starlight.data.FormhashStore.seed(d.formhash)
                 val existing = (state as? DetailState.Content)?.detail
                 val merged = if (existing != null && targetPage > 1) {
@@ -351,6 +356,7 @@ fun ThreadDetailScreen(
             .onFailure { e ->
                 // v0.4.4：失败原因记入诊断日志（自检报告可见），不再静默吞掉
                 cn.mce.starlight.core.DiagLog.record("thread-load", e)
+                if (gen != requestGen) return@onFailure
                 val existing = (state as? DetailState.Content)?.detail
                 if (keepOnError && existing != null) {
                     toast = (e.message ?: "刷新失败") + "（已保留上次内容）"
@@ -358,20 +364,26 @@ fun ThreadDetailScreen(
                     state = DetailState.Error(cn.mce.starlight.core.UiError.friendly(e))
                 }
             }
+        return gen
     }
 
     /** 依次把后续页全部拉下来追加（流水式阅读）；failed 时保留已有内容 */
-    suspend fun loadRemainingPages() {
+    suspend fun loadRemainingPages(gen: Int = requestGen) {
         var guard = 0
         while (guard < 40) {
             guard++
+            if (gen != requestGen) return
             val cur = (state as? DetailState.Content)?.detail ?: return
             if (!cur.hasNextPage) return
             val nextPage = page + 1
             val before = cur.posts.size
-            runCatching { repo.loadThreadDetail(tid, nextPage) }
-                .onFailure { e -> cn.mce.starlight.core.DiagLog.record("thread-page-$nextPage", e) }
+            runCatchingCancellable { repo.loadThreadDetail(tid, nextPage) }
+                .onFailure { e ->
+                    cn.mce.starlight.core.DiagLog.record("thread-page-$nextPage", e)
+                    if (gen != requestGen) return
+                }
                 .onSuccess { d ->
+                    if (gen != requestGen) return
                     if (d.posts.isNotEmpty()) {
                         // v0.4.0：手机模板对超范围的 page 会重复返回同一页（同批 pid），
                         // 旧实现直接 append 会把楼层重复累加（详情页出现「共 300 楼」而实际 10 楼）
@@ -425,16 +437,19 @@ fun ThreadDetailScreen(
         val keepIndex = detailListState.firstVisibleItemIndex
         val keepOffset = detailListState.firstVisibleItemScrollOffset
         page = 1
-        load(1, keepOnError = true, noCache = noCache)
-        loadRemainingPages()
+        val gen = load(1, keepOnError = true, noCache = noCache)
+        if (gen != requestGen) return
+        loadRemainingPages(gen)
+        if (gen != requestGen) return
         if (scrollToBottom) {
             val total = (state as? DetailState.Content)?.detail?.posts?.size ?: 0
-            if (total > 0) runCatching { detailListState.scrollToItem(total - 1) }
+            if (total > 0) runCatchingCancellable { detailListState.scrollToItem(total - 1) }
         } else {
-            runCatching { detailListState.scrollToItem(keepIndex, keepOffset) }
+            runCatchingCancellable { detailListState.scrollToItem(keepIndex, keepOffset) }
         // v0.4.7：刷新后补拉评分/阅读数（手机模板不渲染这些字段，刷新会丢卡片）
         if (cn.mce.starlight.core.SessionStore.isLoggedIn) {
-            runCatching { repo.loadRatings(tid, noCache = noCache) }.getOrNull()?.let { r ->
+            runCatchingCancellable { repo.loadRatings(tid, noCache = noCache) }.getOrNull()?.let { r ->
+                if (gen != requestGen) return@let
                 val now = (state as? DetailState.Content)?.detail
                 if (now != null) {
                     state = DetailState.Content(now.copy(ratings = r, views = repo.viewsOf(tid) ?: now.views))
@@ -453,7 +468,8 @@ fun ThreadDetailScreen(
         // v0.3.8：恢复上次浏览页（默认第 1 页）——回帖会跳到最后一页，退出再进仍停在那一页，
         // 避免「自己刚发的图/回复在最后一页，重新进来又回第 1 页以为没发出去」
         page = 1
-        load(1, keepOnError = hadContent)
+        val gen = load(1, keepOnError = hadContent)
+        if (gen != requestGen) return@LaunchedEffect
         // v0.4.8：把楼层列表同步给大屏三栏的目录栏
         cn.mce.starlight.core.ThreadTocState.posts =
             (state as? DetailState.Content)?.detail?.posts.orEmpty()
@@ -465,11 +481,12 @@ fun ThreadDetailScreen(
             val tocIndex = tocPosts.indexOfFirst { it.pid == tocRequestPid }
             if (tocIndex >= 0) {
                 kotlinx.coroutines.delay(120)
-                runCatching { detailListState.scrollToItem(tocIndex) }
+                runCatchingCancellable { detailListState.scrollToItem(tocIndex) }
             }
         }
         // v0.4.8：从提醒点进来时直达对应楼层（@ / 引用提醒）
-        loadRemainingPages()
+        loadRemainingPages(gen)
+        if (gen != requestGen) return@LaunchedEffect
         val pendingFloorPid = cn.mce.starlight.core.PendingNav.floorPid
         if (pendingFloorPid > 0) {
             cn.mce.starlight.core.PendingNav.floorPid = 0
@@ -477,19 +494,19 @@ fun ThreadDetailScreen(
             val floorIndex = allPosts.indexOfFirst { it.pid == pendingFloorPid }
             if (floorIndex >= 0) {
                 kotlinx.coroutines.delay(350)
-                runCatching { detailListState.scrollToItem(floorIndex) }
+                if (gen != requestGen) return@LaunchedEffect
+                runCatchingCancellable { detailListState.scrollToItem(floorIndex) }
                 toast = "已定位到对应楼层"
             }
         }
-        // 流水式阅读：进来后自动把后续页追加到同一列表
-        loadRemainingPages()
         // v0.4.6：内容渲染完成后再拉评分（电脑版页面），避免和图片抢带宽
         if (cn.mce.starlight.core.SessionStore.isLoggedIn) {
             val cur = (state as? DetailState.Content)?.detail
         // v0.4.7：评分或阅读数任一缺失都需要补抓电脑版页面
         if (cur != null && (cur.ratings == null || cur.views == null)) {
                 kotlinx.coroutines.delay(400)
-                val r = runCatching { repo.loadRatings(tid) }.getOrNull()
+                if (gen != requestGen) return@LaunchedEffect
+                val r = runCatchingCancellable { repo.loadRatings(tid) }.getOrNull()
                 // v0.4.7：阅读数（电脑版页面解析）一并回填
                 repo.viewsOf(tid)?.let { views ->
                     val nowV = (state as? DetailState.Content)?.detail
@@ -580,7 +597,7 @@ fun ThreadDetailScreen(
         androidx.activity.result.contract.ActivityResultContracts.GetContent(),
     ) { uri ->
         if (uri != null) {
-            runCatching { cn.mce.starlight.core.CustomEmojiStore.add(uri) }
+            runCatchingCancellable { cn.mce.starlight.core.CustomEmojiStore.add(uri) }
             customEmojis = cn.mce.starlight.core.CustomEmojiStore.list()
         }
     }
@@ -812,7 +829,7 @@ fun ThreadDetailScreen(
                                     pollSubmitting = false
                                     toast = r.message
                                     if (r.ok) {
-                                        val fresh = runCatching {
+                                        val fresh = runCatchingCancellable {
                                             repo.loadThreadDetail(tid, page, noCache = true)
                                         }.getOrNull()
                                         if (fresh != null) state = DetailState.Content(fresh)
@@ -848,11 +865,11 @@ fun ThreadDetailScreen(
                                             if (downloadingAttUrl != null) return@clickable
                                             scope.launch {
                                                 downloadingAttUrl = att.url
-                                                runCatching {
+                                                runCatchingCancellable {
                                                     cn.mce.starlight.data.AttachmentDownloader.download(ctx, att.url, att.name)
                                                 }.onSuccess { file ->
                                                     downloadingAttUrl = null
-                                                    runCatching { cn.mce.starlight.data.AttachmentDownloader.open(ctx, file) }
+                                                    runCatchingCancellable { cn.mce.starlight.data.AttachmentDownloader.open(ctx, file) }
                                                         .onFailure { toast = "没有可打开该附件的应用" }
                                                 }.onFailure { e ->
                                                     downloadingAttUrl = null
@@ -992,7 +1009,7 @@ fun ThreadDetailScreen(
                                         .fillMaxWidth()
                                         .clickable {
                                             showToc = false
-                                            scope.launch { runCatching { detailListState.scrollToItem(i) } }
+                                            scope.launch { runCatchingCancellable { detailListState.scrollToItem(i) } }
                                         }
                                         .padding(vertical = 6.dp),
                                 ) {
@@ -1114,7 +1131,7 @@ fun ThreadDetailScreen(
                                 cn.mce.starlight.core.PostFavoriteStore.put(tid, title, group, note)
                                 // v0.4.7：收藏即缓存正文，断网可读
                                 scope.launch {
-                                    runCatching {
+                                    runCatchingCancellable {
                                         repo.cacheThreadHtml(
                                             tid, 1,
                                             cn.mce.starlight.data.Net.BASE + "/forum.php?mod=viewthread&tid=" + tid,
@@ -1152,7 +1169,7 @@ fun ThreadDetailScreen(
                             },
                             confirmButton = {
                                 androidx.compose.material3.TextButton(onClick = {
-                                    runCatching {
+                                    runCatchingCancellable {
                                         val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
                                             as android.content.ClipboardManager
                                         cm.setPrimaryClip(android.content.ClipData.newPlainText("帖子分享", shareText))
@@ -1170,7 +1187,7 @@ fun ThreadDetailScreen(
                                             val coverUrl = (state as? DetailState.Content)?.detail?.posts.orEmpty()
                                                 .flatMap { p -> p.blocks.filterIsInstance<cn.mce.starlight.data.ContentBlock.Image>() }
                                                 .firstOrNull()?.url
-                                            val uri = runCatching {
+                                            val uri = runCatchingCancellable {
                                                 cn.mce.starlight.ui.ShareCard.createWithCover(
                                                     ctx, tid, title, cardAuthor, cardBoard, coverUrl,
                                                 )
@@ -1184,7 +1201,7 @@ fun ThreadDetailScreen(
                                                 type = "text/plain"
                                                 putExtra(android.content.Intent.EXTRA_TEXT, shareText)
                                             }
-                                            runCatching { ctx.startActivity(android.content.Intent.createChooser(send, "分享帖子")) }
+                                            runCatchingCancellable { ctx.startActivity(android.content.Intent.createChooser(send, "分享帖子")) }
                                         }
                                     }) { Text("分享卡片") }
                                     androidx.compose.material3.TextButton(onClick = {
@@ -1194,13 +1211,13 @@ fun ThreadDetailScreen(
                                             val coverUrl2 = (state as? DetailState.Content)?.detail?.posts.orEmpty()
                                                 .flatMap { p -> p.blocks.filterIsInstance<cn.mce.starlight.data.ContentBlock.Image>() }
                                                 .firstOrNull()?.url
-                                            val uri2 = runCatching {
+                                            val uri2 = runCatchingCancellable {
                                                 cn.mce.starlight.ui.ShareCard.createWithCover(
                                                     ctx, tid, title, cardAuthor, cardBoard, coverUrl2,
                                                 )
                                             }.getOrNull()
                                             if (uri2 != null) {
-                                                runCatching {
+                                                runCatchingCancellable {
                                                     val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
                                                         as android.content.ClipboardManager
                                                     cm.setPrimaryClip(android.content.ClipData.newUri(ctx.contentResolver, "帖子分享卡片", uri2))
@@ -1217,7 +1234,7 @@ fun ThreadDetailScreen(
                                             type = "text/plain"
                                             putExtra(android.content.Intent.EXTRA_TEXT, shareText)
                                         }
-                                        runCatching { ctx.startActivity(android.content.Intent.createChooser(send, "分享帖子")) }
+                                        runCatchingCancellable { ctx.startActivity(android.content.Intent.createChooser(send, "分享帖子")) }
                                     }) { Text("文字分享") }
                                 }
                             },
@@ -1326,7 +1343,7 @@ fun ThreadDetailScreen(
                             pendingLocalReplies = pendingLocalReplies + local
                             pendingLocalBaselines = pendingLocalBaselines + (localPid to basePid)
                             state = DetailState.Content(st.detail.copy(posts = st.detail.posts + local))
-                            runCatching { detailListState.scrollToItem(st.detail.posts.size) }
+                            runCatchingCancellable { detailListState.scrollToItem(st.detail.posts.size) }
                         }
                     }
                     replyText = TextFieldValue("")
@@ -1375,7 +1392,7 @@ fun ThreadDetailScreen(
                     showMention = true
                     // v0.4.13：加载最近私信联系人（与发帖页 @ 面板一致）
                     scope.launch {
-                        mentionRecent = runCatching {
+                        mentionRecent = runCatchingCancellable {
                             cn.mce.starlight.data.PersonalClient.loadPm(1)
                         }.getOrDefault(emptyList())
                     }

@@ -1,5 +1,7 @@
 package cn.mce.starlight.data
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
@@ -72,9 +74,9 @@ object SearchClient {
         )
         // v0.4.7：搜索结果分页（page>1 时带上页码）
         if (page > 1) fields += "page" to page.toString()
-        val mobileHits = runCatching { parseThreads(post(fields, mobile = true)) }.getOrDefault(emptyList())
+        val mobileHits = runCatchingCancellable { parseThreads(post(fields, mobile = true)) }.getOrDefault(emptyList())
         if (mobileHits.isNotEmpty()) return@withContext mobileHits
-        runCatching { parseThreads(post(fields, mobile = false)) }.getOrDefault(emptyList())
+        runCatchingCancellable { parseThreads(post(fields, mobile = false)) }.getOrDefault(emptyList())
     }
     suspend fun advancedSearch(advanced: Advanced, page: Int = 1): List<Hit> = withContext(Dispatchers.IO) {
         val fields = mutableListOf(
@@ -97,7 +99,7 @@ object SearchClient {
         var lastError: Throwable? = null
 
         // 1) 手机模板（正常路径）
-        val mobileHits = runCatching {
+        val mobileHits = runCatchingCancellable {
             parseUsers(
                 post(
                     listOf(
@@ -114,7 +116,7 @@ object SearchClient {
         // 2) 回退：强制电脑版模板（`mobile=no`）。
         // 论坛手机模板缺失 mytpl/menubottom.htm，用户搜索页会 503；电脑版模板正常，
         // 所以这里换 UA + mobile=no 再取一次，解析 ul.buddy 用户列表。
-        val desktop = runCatching { searchUsersDesktop(query) }.onFailure { lastError = it }.getOrNull()
+        val desktop = runCatchingCancellable { searchUsersDesktop(query) }.onFailure { lastError = it }.getOrNull()
         if (desktop != null) return@withContext desktop
 
         throw (lastError ?: java.io.IOException("\u7528\u6237\u641c\u7d22\u5931\u8d25"))

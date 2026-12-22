@@ -1,6 +1,8 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package cn.mce.starlight.ui
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -138,7 +140,7 @@ fun SigninScreen(
         if (data == null) error = null
         ranks = emptyList()
         hasMore = false
-        runCatching { SigninClient.load(rankType) }
+        runCatchingCancellable { SigninClient.load(rankType) }
             .onSuccess { s ->
                 data = s
                 ranks = s.ranks
@@ -156,7 +158,7 @@ fun SigninScreen(
     suspend fun loadMore() {
         if (loadingMore || !hasMore) return
         loadingMore = true
-        runCatching { SigninClient.loadRankPage(rankType, page + 1) }
+        runCatchingCancellable { SigninClient.loadRankPage(rankType, page + 1) }
             .onSuccess { p ->
                 if (p.entries.isEmpty()) {
                     hasMore = false

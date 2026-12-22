@@ -18,7 +18,7 @@ object ImageCacheInfo {
         val dir = File(context.cacheDir, "image_cache")
         if (!dir.exists()) return true
         var size = 0L
-        runCatching {
+        runCatchingCancellable {
             dir.walkTopDown().forEach { file ->
                 if (file.isFile) {
                     size += file.length()

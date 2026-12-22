@@ -1,5 +1,7 @@
 package cn.mce.starlight.ui
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -58,7 +60,7 @@ fun AccountSecurityScreen(
     LaunchedEffect(Unit) {
         loading = true
         error = null
-        runCatching { ProfileEditClient.load("password") }
+        runCatchingCancellable { ProfileEditClient.load("password") }
             .onSuccess { form ->
                 edit = form
                 if (form == null) error = "账号安全页加载失败，请稍后重试"
@@ -178,7 +180,7 @@ fun AccountSecurityScreen(
                                             return@launch
                                         }
                                         val snapshot = form.sections[si]
-                                        val result = runCatching {
+                                        val result = runCatchingCancellable {
                                             ProfileEditClient.submit(
                                                 ProfileEditClient.EditForm(listOf(snapshot)),
                                                 values.toMap(),

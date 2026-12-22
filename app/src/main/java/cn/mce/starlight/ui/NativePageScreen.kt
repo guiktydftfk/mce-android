@@ -1,5 +1,7 @@
 package cn.mce.starlight.ui
 
+import cn.mce.starlight.core.runCatchingCancellable
+
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -71,7 +73,7 @@ fun NativePageScreen(
 
     suspend fun reload() {
         state = PageState.Loading
-        runCatching { GenericPageClient.load(currentUrl) }
+        runCatchingCancellable { GenericPageClient.load(currentUrl) }
             .onSuccess { state = PageState.Content(it) }
             .onFailure { state = PageState.Error(cn.mce.starlight.core.UiError.friendly(it)) }
     }
@@ -134,7 +136,7 @@ fun NativePageScreen(
                                 .fillMaxWidth()
                                 .clickable {
                                     when {
-                                        !block.internal -> runCatching {
+                                        !block.internal -> runCatchingCancellable {
                                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(block.url)))
                                         }
 
