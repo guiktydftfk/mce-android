@@ -116,6 +116,13 @@
 - 真机验证：首页实底/footer 图标与占位；帖子中性底+全宽图+新版操作行+更多菜单+统计行；打赏明细弹窗；楼层「···」弹楼层操作；操作行「回复」聚焦输入框并弹键盘；图片查看器「图片操作」菜单；发帖页 1 字草稿不弹恢复、10 字草稿重进弹窗且「继续编辑」可恢复、「直接退出」可丢弃
 - 单测 216 通过；本轮未跑冒烟
 
+## 2026-12-22 · P2 第二批：拆分 ThreadDetailScreen（进行中）
+- 新增 `ThreadDetailLogic`（纯逻辑：回帖 BBCode、乐观楼层、筛选、刷新/追加合并、待对齐回复合并）并补 8 项单测 → **261 测试通过**
+- 抽出 `ThreadDetailHeader`（标题/统计/操作区/更多菜单/评分卡）、`ThreadDetailExtras`（特殊帖/附件）、`ThreadShareDialog`、`ThreadDetailOverlays`（密码、目录、@、打赏明细）、`ThreadPostList`（楼层 LazyListScope）
+- ThreadDetailScreen 由 1701 行降至 1192 行；状态/网络编排仍在主 Composable 内，后续可按需继续拆
+- release 构建/安装后真机验证：进入帖子正常，页头可见；点击分享出现分享弹窗；更多菜单正常展开
+- 下一步继续：NewThreadScreen → MceApp → SettingsScreen → PersonalScreens → SearchScreen → PostContent
+
 ## 2026-12-22 · P2 第一批：Gradle 单测工程化 + GitHub Actions CI（未发布）
 - `app/build.gradle.kts` 增加 `testImplementation("org.json:json:20240303")`：本地 JVM 单测使用真实 org.json，避免 Android SDK stub 抛异常
 - 新增 `.github/workflows/android-ci.yml`：push/PR 触发；JDK 17 + Android SDK 35 + Gradle 8.9；执行 `:app:testDebugUnitTest :app:lintDebug`
