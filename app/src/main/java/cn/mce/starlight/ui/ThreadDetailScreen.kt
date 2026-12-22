@@ -63,6 +63,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -282,14 +283,22 @@ fun ThreadDetailScreen(
                 kotlinx.coroutines.delay(400)
                 if (gen != requestGen) return@LaunchedEffect
                 val r = runCatchingCancellable { repo.loadRatings(tid) }.getOrNull()
-                // v0.4.7：阅读数（电脑版页面解析）一并回填
-                repo.viewsOf(tid)?.let { views ->
-                    val nowV = (state as? DetailState.Content)?.detail
-                    if (nowV != null) state = DetailState.Content(nowV.copy(views = views))
-                }
                 if (r != null) {
                     val now = (state as? DetailState.Content)?.detail
-                    if (now != null) state = DetailState.Content(now.copy(ratings = r))
+                    if (now != null) {
+                        state = DetailState.Content(
+                            now.copy(
+                                ratings = r.aggregate ?: now.ratings,
+                                postRatings = if (r.byPost.isNotEmpty()) r.byPost else now.postRatings,
+                                views = repo.viewsOf(tid) ?: now.views,
+                            ),
+                        )
+                    }
+                } else {
+                    repo.viewsOf(tid)?.let { views ->
+                        val nowV = (state as? DetailState.Content)?.detail
+                        if (nowV != null) state = DetailState.Content(nowV.copy(views = views))
+                    }
                 }
             }
         }
@@ -530,6 +539,7 @@ fun ThreadDetailScreen(
                 threadPostItems(
                     posts = shownPosts,
                     replyCount = replyCount,
+                    postRatings = s.detail.postRatings,
                     onReply = { post ->
                         replyTo = post
                         toast = "正在回复 ${post.author}（${post.floorLabel}）"
@@ -564,7 +574,8 @@ fun ThreadDetailScreen(
         }
 
         // v0.4.14：正文标题滚出屏幕后，顶栏才显示标题，避免与正文大标题上下重复
-        val showTopTitle = detailListState.firstVisibleItemIndex > 0
+        // v0.4.30：用 derivedStateOf 只在 true/false 变化时重组，避免滚动跨楼层时整页重组
+        val showTopTitle by remember { derivedStateOf { detailListState.firstVisibleItemIndex > 0 } }
         ImmersiveTopBar(
             title = if (showTopTitle) title else "",
             modifier = Modifier.align(Alignment.TopStart),
@@ -733,27 +744,26 @@ fun ThreadDetailScreen(
         detail?.let { d ->
             val opPid = d.posts.firstOrNull()?.pid
             if (opPid != null) {
-                TextButton(
-                    onClick = {
-                        scope.launch {
-                            val r = RateClient.loadForm(tid, opPid)
-                            val f = r.form
-                            if (f == null) {
-                                toast = r.message ?: "赞赏表单加载失败（可能未登录）"
-                            } else {
-                                rateIsReward = true
-                                ratePid = opPid
-                                rateForm = f
-                            }
-                        }
-                    },
-                    modifier = Modifier
+                Box(
+                    Modifier
                         .align(Alignment.BottomEnd)
                         .padding(end = 14.dp, bottom = 128.dp)
-                        .background(
-                            MaterialTheme.colorScheme.primaryContainer,
-                            RoundedCornerShape(20.dp),
-                        ),
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .clickable {
+                            scope.launch {
+                                val r = RateClient.loadForm(tid, opPid)
+                                val f = r.form
+                                if (f == null) {
+                                    toast = r.message ?: "赞赏表单加载失败（可能未登录）"
+                                } else {
+                                    rateIsReward = true
+                                    ratePid = opPid
+                                    rateForm = f
+                                }
+                            }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
                 ) {
                     Text(
                         "赞赏",
@@ -1001,8 +1011,8 @@ fun ThreadDetailScreen(
                     )
                     toast = msg
                     // 不管回包判定结果如何，都重新聚合整帖：楼层里的赞赏状态 / 赞赏人数由服务端页面决定
-                    // v0.4.7：赞赏/评分后刷新但保持滚动位置（不回到顶部）
-                    reloadKeepScroll()
+                    // v0.4.30：评分后必须绕过评分/详情缓存，否则新评分在 10 分钟内不可见
+                    reloadKeepScroll(noCache = true)
                     if (!ok) {
                         val afterReward = (state as? DetailState.Content)?.detail?.rewardCount ?: 0
                         if (afterReward > beforeReward) toast = "赞赏成功（已刷新赞赏状态）"

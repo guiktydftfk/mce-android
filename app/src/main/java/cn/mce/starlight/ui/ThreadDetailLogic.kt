@@ -74,6 +74,7 @@ internal object ThreadDetailLogic {
         if (existing == null) return incoming
         return incoming.copy(
             ratings = incoming.ratings ?: existing.ratings,
+            postRatings = incoming.postRatings.ifEmpty { existing.postRatings },
             views = incoming.views ?: existing.views,
             rewardCount = incoming.rewardCount ?: existing.rewardCount,
         )

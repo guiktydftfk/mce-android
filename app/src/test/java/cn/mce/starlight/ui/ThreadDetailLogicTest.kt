@@ -131,6 +131,19 @@ class ThreadDetailLogicTest {
     }
 
     @Test
+    fun mergeRefreshedDetailKeepsPostRatings() {
+        val entry = cn.mce.starlight.data.RatingEntry(7, "甲", null, "+2", "很好")
+        val postRatings = mapOf(1 to ThreadRatings(1, "+2", listOf(entry)))
+        val old = detail(listOf(post(pid = 1, uid = 7))).copy(postRatings = postRatings)
+        val incoming = detail(listOf(post(pid = 1, uid = 7)))
+
+        assertEquals(
+            postRatings,
+            ThreadDetailLogic.mergeRefreshedDetail(old, incoming).postRatings,
+        )
+    }
+
+    @Test
     fun mergeMoreDetailDedupesPostsAndKeepsDetails() {
         val old = detail(listOf(post(1), post(2))).copy(views = 30, page = 1, hasNextPage = true)
         val incoming = detail(listOf(post(2), post(3)), page = 2, hasNextPage = true)

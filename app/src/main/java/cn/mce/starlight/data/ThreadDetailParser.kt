@@ -35,6 +35,11 @@ object ThreadDetailParser {
     private val boldWeightRegex = Regex("""font-weight\s*:\s*[6-9]00""")
     private val trailingSpaceNewlineRegex = Regex("""[ \t]+\n""")
     private val multiNewlineRegex = Regex("""\n{3,}""")
+    // v0.4.30：手机页头是「17阅读」，电脑版是「查看: <span>56</span>」；不能只按「查看 56」匹配
+    private val viewsBeforeNumberRegex = Regex("""(\d+)\s*(?:阅读|查看)""")
+    private val viewsAfterNumberRegex = Regex("""(?:查看|阅读)\s*[:：]?\s*(\d+)""")
+    private val ratingBlockIdRegex = Regex("""ratelog_(\d+)""")
+    private val ratingPidRegex = Regex("""[?&]pid=(\d+)""")
 
     private val blockSelectors = listOf(
         "div.plc[id^=pid]",
@@ -91,8 +96,8 @@ object ThreadDetailParser {
         return ThreadDetail(
             tid = tid,
             title = title,
-            // v0.4.7：页头「查看 N」→ 阅读数
-            views = Regex("""(?:查看|阅读)[:：]?\s*(\d+)""").find(doc.text())?.groupValues?.get(1)?.toIntOrNull(),
+            // v0.4.30：优先读取手机页头 `span.threadviewnums`；电脑版回退看 `span.xg1` 后的数字
+            views = parseViews(doc),
             replies = replies,
             posts = posts,
             page = page,
@@ -137,6 +142,30 @@ object ThreadDetailParser {
      *  - 已投票时没有 input、选项带 `.poll_done`，并有 `div.poll_note4`「您已经投过票」
      */
     /**
+     * 阅读数兼容两种模板：
+     * - 手机页：`<span class="threadviewnums">17阅读</span>`
+     * - 电脑版：`<span class="xg1">查看:</span> <span class="xi1">56</span>`
+     * 之前对整段 HTML/文本匹配「查看 + N」，会先撞上 `class="xi1"` 里的 1，导致阅读数永远显示 1。
+     */
+    private fun parseViews(doc: Document): Int? {
+        doc.selectFirst("span.threadviewnums")?.text()?.trim()?.let { text ->
+            viewsBeforeNumberRegex.find(text)?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
+            viewsAfterNumberRegex.find(text)?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
+        }
+        doc.select("span.xg1").firstOrNull { span ->
+            val label = span.text().trim()
+            label.startsWith("查看") || label.startsWith("阅读")
+        }?.nextElementSibling()?.text()?.trim()?.toIntOrNull()?.let { return it }
+        val text = doc.text()
+        return viewsBeforeNumberRegex.find(text)?.groupValues?.get(1)?.toIntOrNull()
+            ?: viewsAfterNumberRegex.find(text)?.groupValues?.get(1)?.toIntOrNull()
+    }
+
+    /** 电脑版帖子页（评分补抓）的阅读数解析，供 HttpForumRepository 复用 */
+    fun parseViewsFromDesktopHtml(html: String, baseUrl: String): Int? =
+        runCatchingCancellable { parseViews(Jsoup.parse(html, baseUrl)) }.getOrNull()
+
+    /**
      * v0.4.2：解析「电脑版」帖子页的评分/打赏区块（手机模板没有）：
      *   <dl id="ratelog_PID" class="rate"><dd><table class="ratl">
      *     <tr><th><a href="...viewratings...">参与人数 <span class="xi1">8</span></a></th>
@@ -146,37 +175,34 @@ object ThreadDetailParser {
      *       <td class="xi1"> + 2</td><td class="xg1">理由</td></tr>
      */
     fun parseRatingsFromHtml(html: String, baseUrl: String): ThreadRatings? =
-        runCatchingCancellable { parseRatings(Jsoup.parse(html, baseUrl), baseUrl) }.getOrNull()
+        parseRatingsWithPostsFromHtml(html, baseUrl).aggregate
 
-    fun parseRatings(doc: Document, baseUrl: String = Net.BASE): ThreadRatings? {
+    /**
+     * v0.4.30：同时返回整帖汇总和「按楼层 pid 分组」的评分记录。
+     * 电脑版每个有评分的楼层都有一个 dl#ratelog_PID，之前只做全局汇总，评论里的评分无法在楼层上展示。
+     */
+    fun parseRatingsWithPostsFromHtml(html: String, baseUrl: String): ThreadRatingsBundle =
+        runCatchingCancellable { parseRatingsWithPosts(Jsoup.parse(html, baseUrl), baseUrl) }
+            .getOrDefault(ThreadRatingsBundle())
+
+    fun parseRatings(doc: Document, baseUrl: String = Net.BASE): ThreadRatings? =
+        parseRatingsWithPosts(doc, baseUrl).aggregate
+
+    fun parseRatingsWithPosts(doc: Document, baseUrl: String = Net.BASE): ThreadRatingsBundle {
         val blocks = doc.select("dl.rate, dl[id^=ratelog_]")
-        if (blocks.isEmpty()) return null
+        if (blocks.isEmpty()) return ThreadRatingsBundle()
         var declaredCount = 0
-        var total = ""
+        var totalSum = 0.0
         val entries = mutableListOf<RatingEntry>()
+        val byPost = LinkedHashMap<Int, ThreadRatings>()
         blocks.forEach { block ->
-            val table = block.selectFirst("table.ratl") ?: return@forEach
-            table.selectFirst("a[href*=viewratings] span, a[title=查看全部评分] span")
-                ?.text()?.trim()?.toIntOrNull()?.let { declaredCount += it }
-            if (total.isEmpty()) {
-                table.selectFirst("th:contains(赞赏值) i span, th:contains(赞赏值) span")
-                    ?.text()?.trim()?.let { total = it }
-            }
-            table.select("tbody.ratl_l tr, tr[id^=rate_]").forEach { tr ->
-                val nameLink = tr.select("a[href*=uid=]").lastOrNull() ?: return@forEach
-                val uid = uidRegex.find(nameLink.attr("href"))?.groupValues?.get(1)?.toIntOrNull()
-                val name = nameLink.text().trim()
-                if (name.isBlank()) return@forEach
-                val avatar = tr.selectFirst("img.user_avatar, img[src*=avatar.php]")
-                    ?.attr("src")?.takeIf { it.isNotBlank() }?.let { Net.absolutize(it) }
-                val amountRaw = tr.selectFirst("td.xi1")?.text()?.trim()
-                    ?: tr.select("td").firstOrNull { it.text().contains(Regex("""[+\-]\s*\d""")) }?.text()?.trim()
-                val amount = (amountRaw ?: "").replace(Regex("""\s+"""), "")
-                val reason = tr.selectFirst("td.xg1")?.text()?.trim()?.takeIf { it.isNotBlank() }
-                entries += RatingEntry(uid, name, avatar, amount, reason)
-            }
+            val blockRatings = parseRatingBlock(block) ?: return@forEach
+            declaredCount += blockRatings.count
+            totalSum += numOf(blockRatings.total)
+            entries += blockRatings.entries
+            postIdOfRatingBlock(block)?.let { pid -> byPost[pid] = blockRatings }
         }
-        if (entries.isEmpty()) return null
+        if (entries.isEmpty()) return ThreadRatingsBundle()
         // 同一用户多次打赏：合并金额
         val merged = LinkedHashMap<Int?, RatingEntry>()
         entries.forEach { e ->
@@ -192,7 +218,53 @@ object ThreadDetailParser {
             }
         }
         val list = merged.values.toList()
-        val totalValue = if (total.isNotBlank()) total else {
+        val totalValue = (if (totalSum >= 0) "+" else "") + fmt(totalSum)
+        return ThreadRatingsBundle(
+            aggregate = ThreadRatings(
+                count = if (declaredCount > 0) declaredCount else list.size,
+                total = totalValue,
+                entries = list,
+            ),
+            byPost = byPost,
+        )
+    }
+
+    private fun parseRatingBlock(block: Element): ThreadRatings? {
+        val table = block.selectFirst("table.ratl") ?: return null
+        val declaredCount = table.selectFirst("a[href*=viewratings] span, a[title=查看全部评分] span")
+            ?.text()?.trim()?.toIntOrNull() ?: 0
+        val blockTotal = table.selectFirst("th:contains(赞赏值) i span, th:contains(赞赏值) span")
+            ?.text()?.trim().orEmpty()
+        val entries = mutableListOf<RatingEntry>()
+        table.select("tbody.ratl_l tr, tr[id^=rate_]").forEach { tr ->
+            val nameLink = tr.select("a[href*=uid=]").lastOrNull() ?: return@forEach
+            val uid = uidRegex.find(nameLink.attr("href"))?.groupValues?.get(1)?.toIntOrNull()
+            val name = nameLink.text().trim()
+            if (name.isBlank()) return@forEach
+            val avatar = tr.selectFirst("img.user_avatar, img[src*=avatar.php]")
+                ?.attr("src")?.takeIf { it.isNotBlank() }?.let { Net.absolutize(it) }
+            val amountRaw = tr.selectFirst("td.xi1")?.text()?.trim()
+                ?: tr.select("td").firstOrNull { it.text().contains(Regex("""[+\-]\s*\d""")) }?.text()?.trim()
+            val amount = (amountRaw ?: "").replace(Regex("""\s+"""), "")
+            val reason = tr.selectFirst("td.xg1")?.text()?.trim()?.takeIf { it.isNotBlank() }
+            entries += RatingEntry(uid, name, avatar, amount, reason)
+        }
+        if (entries.isEmpty()) return null
+        val merged = LinkedHashMap<Int?, RatingEntry>()
+        entries.forEach { e ->
+            val old = merged[e.uid]
+            if (old == null) {
+                merged[e.uid] = e
+            } else {
+                val sum = numOf(old.amount) + numOf(e.amount)
+                merged[e.uid] = old.copy(
+                    amount = (if (sum > 0) "+" else "") + fmt(sum),
+                    reason = old.reason ?: e.reason,
+                )
+            }
+        }
+        val list = merged.values.toList()
+        val totalValue = if (blockTotal.isNotBlank()) blockTotal else {
             val sum = list.sumOf { numOf(it.amount) }
             (if (sum >= 0) "+" else "") + fmt(sum)
         }
@@ -201,6 +273,12 @@ object ThreadDetailParser {
             total = totalValue,
             entries = list,
         )
+    }
+
+    private fun postIdOfRatingBlock(block: Element): Int? {
+        ratingBlockIdRegex.find(block.id())?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
+        return block.selectFirst("a[href*=pid=]")?.attr("href")
+            ?.let { ratingPidRegex.find(it)?.groupValues?.get(1)?.toIntOrNull() }
     }
 
     private fun numOf(text: String): Double =

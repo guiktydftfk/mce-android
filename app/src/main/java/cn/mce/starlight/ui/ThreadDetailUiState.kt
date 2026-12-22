@@ -194,7 +194,13 @@ internal class ThreadDetailUiState(
                 if (gen != requestGen) return@let
                 val now = (state as? DetailState.Content)?.detail
                 if (now != null) {
-                    state = DetailState.Content(now.copy(ratings = r, views = repo.viewsOf(tid) ?: now.views))
+                    state = DetailState.Content(
+                        now.copy(
+                            ratings = r.aggregate ?: now.ratings,
+                            postRatings = if (r.byPost.isNotEmpty()) r.byPost else now.postRatings,
+                            views = repo.viewsOf(tid) ?: now.views,
+                        ),
+                    )
                 }
             }
         }

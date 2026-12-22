@@ -55,7 +55,7 @@ class HttpForumRepository(
     // v0.4.4：帖子详情页 1 缓存（返回列表再点进同一帖可秒开）
     private val detailCache = java.util.concurrent.ConcurrentHashMap<Int, Pair<Long, ThreadDetail>>()
     // v0.4.4：评分缓存（评分变化很少，避免每次进帖都补抓电脑版页面）
-    private val ratingsCache = java.util.concurrent.ConcurrentHashMap<Int, Pair<Long, ThreadRatings?>>()
+    private val ratingsCache = java.util.concurrent.ConcurrentHashMap<Int, Pair<Long, ThreadRatingsBundle?>>()
 
     private fun cachedDetail(tid: Int): ThreadDetail? {
         val entry = detailCache[tid] ?: return null
@@ -84,13 +84,13 @@ class HttpForumRepository(
         viewsCache[tid] = System.currentTimeMillis() to views
     }
 
-    private fun cachedRatings(tid: Int): Pair<Boolean, ThreadRatings?> {
+    private fun cachedRatings(tid: Int): Pair<Boolean, ThreadRatingsBundle?> {
         val entry = ratingsCache[tid] ?: return false to null
         if (System.currentTimeMillis() - entry.first > 10 * 60_000L) { ratingsCache.remove(tid); return false to null }
         return true to entry.second
     }
 
-    private fun putRatings(tid: Int, ratings: ThreadRatings?) {
+    private fun putRatings(tid: Int, ratings: ThreadRatingsBundle?) {
         if (ratingsCache.size > 50) ratingsCache.clear()
         ratingsCache[tid] = System.currentTimeMillis() to ratings
     }
@@ -132,13 +132,13 @@ class HttpForumRepository(
     }
 
     /** v0.4.6：评分卡片所需的电脑版页面单独加载（延迟到内容渲染后，避免和图片抢带宽） */
-    suspend fun loadRatings(tid: Int, noCache: Boolean = false): ThreadRatings? = withContext(Dispatchers.IO) {
+    suspend fun loadRatings(tid: Int, noCache: Boolean = false): ThreadRatingsBundle = withContext(Dispatchers.IO) {
         val (hit, cached) = if (noCache) false to null else cachedRatings(tid)
         val haveViews = viewsOf(tid) != null
         // 评分与阅读数都已有缓存 → 直接返回
-        if (hit && haveViews) return@withContext cached
+        if (hit && haveViews) return@withContext cached ?: ThreadRatingsBundle()
         val desktopUrl = "$baseHost/forum.php?mod=viewthread&tid=$tid&mobile=no"
-        val html = runCatchingCancellable {
+        val desktopHtml = runCatchingCancellable {
             GenericPageClient.get(
                 desktopUrl,
                 userAgent = Net.DESKTOP_UA,
@@ -146,15 +146,14 @@ class HttpForumRepository(
                 retryOnFailure = false,
             )
         }.onFailure { cn.mce.starlight.core.DiagLog.record("thread-desktop", it) }.getOrNull()
-            ?: return@withContext cached
-        // v0.4.7：同一份电脑版页面解析「查看 N」（阅读数）
-        Regex("""查看[^\d]{0,24}?(\d+)""").find(html)
-            ?.groupValues?.get(1)?.toIntOrNull()
-            ?.let { putViews(tid, it) }
-        if (hit) return@withContext cached
-        val parsed = runCatchingCancellable { ThreadDetailParser.parseRatingsFromHtml(html, desktopUrl) }
-            .onFailure { e -> cn.mce.starlight.core.DiagLog.record("ratings", e) }
-            .getOrNull()
+            ?: return@withContext cached ?: ThreadRatingsBundle()
+        // v0.4.30：按「查看: <span>56</span>」结构取阅读数；旧实现对整段 HTML 的正则会先匹配到 class="xi1" 里的 1
+        ThreadDetailParser.parseViewsFromDesktopHtml(desktopHtml, desktopUrl)?.let { putViews(tid, it) }
+        if (hit) return@withContext cached ?: ThreadRatingsBundle()
+        val parsed = runCatchingCancellable {
+            ThreadDetailParser.parseRatingsWithPostsFromHtml(desktopHtml, desktopUrl)
+        }.onFailure { e -> cn.mce.starlight.core.DiagLog.record("ratings", e) }
+            .getOrDefault(ThreadRatingsBundle())
         putRatings(tid, parsed)
         parsed
     }
@@ -166,6 +165,8 @@ class HttpForumRepository(
             val url = "$baseHost/forum.php?mod=viewthread&tid=$tid&page=$page$cacheBust"
             // v0.4.6：只抓手机页；电脑版（评分）改由 loadRatings() 在内容渲染后单独延迟加载
             val d = ThreadDetailParser.parse(fetchThreadHtml(tid, page, url), url, tid, page)
+            // v0.4.30：手机页头自带「17阅读」，先写入阅读数缓存；评分补抓时不再靠猜测
+            if (page == 1) d.views?.let { putViews(tid, it) }
             if (!noCache && page == 1) putDetail(tid, d)
             d
         }

@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,7 +37,8 @@ fun RecentThreadsScreen(
     onMenu: () -> Unit,
     onOpenThread: (Int, String) -> Unit,
 ) {
-    var items by remember { mutableStateOf(RecentThreads.items().sortedBy { it.board ?: "" }) }
+    // v0.4.30：按最近浏览时间倒序（不再按板块分组排序）
+    var items by remember { mutableStateOf(RecentThreads.items()) }
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val fmt = remember { SimpleDateFormat("MM-dd HH:mm", Locale.CHINA) }
 
@@ -58,16 +59,7 @@ fun RecentThreadsScreen(
                     )
                 }
             }
-            itemsIndexed(items, key = { _, it -> "${it.tid}-${it.at}" }) { index, item ->
-                // v0.4.5：按板块分组显示
-                if (index == 0 || items[index - 1].board != item.board) {
-                    Text(
-                        item.board ?: "未分类",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp),
-                    )
-                }
+            items(items, key = { "${it.tid}-${it.at}" }) { item ->
                 androidx.compose.foundation.layout.Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -88,7 +80,8 @@ fun RecentThreadsScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        fmt.format(Date(item.at)),
+                        fmt.format(Date(item.at)) +
+                            (item.board?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

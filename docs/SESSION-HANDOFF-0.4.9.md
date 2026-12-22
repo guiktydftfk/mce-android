@@ -116,6 +116,16 @@
 - 真机验证：首页实底/footer 图标与占位；帖子中性底+全宽图+新版操作行+更多菜单+统计行；打赏明细弹窗；楼层「···」弹楼层操作；操作行「回复」聚焦输入框并弹键盘；图片查看器「图片操作」菜单；发帖页 1 字草稿不弹恢复、10 字草稿重进弹窗且「继续编辑」可恢复、「直接退出」可丢弃
 - 单测 216 通过；本轮未跑冒烟
 
+## 2026-12-22 · 修复阅读数/评论评分/最近浏览/赞赏按钮/滚动（未发布）
+- **阅读数**：手机页头改从 `span.threadviewnums` 读「17阅读」；电脑版改从 `span.xg1（查看:）` 的兄弟节点读数字。旧实现用整段 HTML 正则，会先命中 `class="xi1"` 里的 `1`，导致永远显示「阅读 1」。移动端解析后即写入 `viewsCache`，避免评分补抓时再次猜错
+- **评论评分**：电脑版 `dl#ratelog_PID` 现在按楼层 pid 解析并放入 `ThreadDetail.postRatings`；`PostItem` 在正文下方新增紧凑的「评分 / 参与人数 / 赞赏值 / 明细」区，`RatingsCard` 整帖汇总仍保留且合计改为各区块求和（旧实现只取第一个区块的赞赏值）
+- **评分后不可见**：评分/赞赏提交后 `reloadKeepScroll(noCache = true)`，绕过 3 分钟详情缓存与 10 分钟评分缓存，立刻刷新整帖和评论评分
+- **滚动**：`MceApp` 的全屏右滑返回手势改为左边缘 20dp 热区，避免与页面滚动/横向滑动抢触摸；帖子详情顶栏标题改用 `derivedStateOf`，滚动跨楼层时不再整页重组
+- **赞赏按钮**：右下角悬浮按钮由 `TextButton` 改为紧凑 `Box`（约 36dp 高）
+- **最近浏览**：按浏览时间倒序（不再按板块分组排序），板块名以内联文字跟在时间后
+- 单测：新增/更新 4 项 → **272 项通过**；release 构建、安装成功
+- 真机：打开 40329 显示「阅读 32」，整帖评分「参与人数 2 · 赞赏值 +4」，两个楼层均显示「1 人 · 赞赏值 +2 / 流云闲鹿 +2 感谢！」；最近浏览按时间倒序；未实际提交一条新评分做端到端验证，滚动流畅度未做量化测量
+
 ## 2026-12-22 · P2 结构拆分收尾验证
 - `app/src/main/java/cn/mce/starlight/ui` 下所有原超大界面均已做结构拆分：ThreadDetail、NewThread、MceApp、SettingsScreen、PersonalScreens、SearchScreen、PostContent
 - 状态/逻辑：ThreadDetailUiState、NewThreadUiState、MceUpdateController、SearchMemory 及 ThreadDetailLogic/NewThreadLogic/MceUpdateLogic 辅助类

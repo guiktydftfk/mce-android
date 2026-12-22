@@ -99,6 +99,7 @@ import cn.mce.starlight.data.PostActions
 import cn.mce.starlight.data.RateClient
 import cn.mce.starlight.data.SmileyClient
 import cn.mce.starlight.data.ThreadDetail
+import cn.mce.starlight.data.ThreadRatings
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -132,6 +133,65 @@ private fun Modifier.longPressEarly(onLongPress: () -> Unit): Modifier = pointer
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 event.changes.forEach { it.consume() }
                 up = event.changes.all { it.changedToUpIgnoreConsumed() }
+            }
+        }
+    }
+}
+
+/** v0.4.30：楼层自己的评分记录；此前只有帖级汇总，评论评分在楼层上看不见 */
+@Composable
+private fun PostRatingsBlock(ratings: ThreadRatings) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "评分",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "${ratings.count} 人 · 赞赏值 ${ratings.total}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        ratings.entries.forEach { entry ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                Text(
+                    entry.name,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 120.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    entry.amount,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                )
+                entry.reason?.takeIf { it.isNotBlank() }?.let { reason ->
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        reason,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }
@@ -184,6 +244,8 @@ internal fun PostItem(
     // 「全部回复」分节标题：只在第一条回复上方显示一次
     showReplyHeader: Boolean = false,
     replyCount: Int = 0,
+    /** v0.4.30：该楼层自己的评分记录（来自电脑版 dl#ratelog_PID） */
+    ratings: ThreadRatings? = null,
 ) {
     val isOp = post.isOp
     // v0.4.7：帖子正文字号独立缩放（设置 → 外观 → 帖子正文字号）
@@ -366,6 +428,7 @@ internal fun PostItem(
                 }
             }
         }
+        ratings?.let { PostRatingsBlock(it) }
         // 操作按钮放楼层底部右侧，头部只保留「谁 / 何时 / 几楼」
         Row(
             Modifier.fillMaxWidth(),

@@ -107,6 +107,14 @@ data class ThreadDetail(
     val special: SpecialThread? = null,
     /** v0.4.8：当前用户是否已收藏该帖（null=无法判断） */
     val favorited: Boolean? = null,
+    /** v0.4.30：按楼层 pid 分组的评分记录（电脑版 dl#ratelog_PID） */
+    val postRatings: Map<Int, ThreadRatings> = emptyMap(),
+)
+
+/** v0.4.30：整帖评分汇总 + 按楼层评分 */
+data class ThreadRatingsBundle(
+    val aggregate: ThreadRatings? = null,
+    val byPost: Map<Int, ThreadRatings> = emptyMap(),
 )
 
 /** 帖子评分/打赏汇总 */

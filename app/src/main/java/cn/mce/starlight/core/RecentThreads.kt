@@ -21,7 +21,10 @@ object RecentThreads {
                 val tid = parts.getOrNull(0)?.toIntOrNull() ?: return@mapNotNull null
                 val at = parts.getOrNull(2)?.toLongOrNull() ?: 0L
                 Item(tid, parts.getOrNull(1).orEmpty(), at, parts.getOrNull(3)?.takeIf { it.isNotBlank() })
-            }.toList()
+            }
+            // v0.4.30：统一按最近浏览时间倒序，旧数据/删除单条后也保持时间顺序
+            .sortedByDescending { it.at }
+            .toList()
     }
 
     fun add(tid: Int, title: String, board: String? = null) {

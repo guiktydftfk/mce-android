@@ -416,23 +416,10 @@ fun MceApp() {
             Modifier
                 .fillMaxSize()
                 .then(contentBlur)
-                // v0.4.1：页面滑动转场 + 左边缘右滑返回（类 iOS）
+                // v0.4.1：页面滑动转场（类 iOS）；返回手势只挂在左边缘，不再抢占全屏触摸
                 .graphicsLayer {
                     translationX = pageSlide.value
                     alpha = pageAlpha.value
-                }
-                .pointerInput(stack.isNotEmpty()) {
-                    if (stack.isEmpty()) return@pointerInput
-                    var total = 0f
-                    detectHorizontalDragGestures(
-                        onDragStart = { total = 0f },
-                        onDragEnd = { if (total > 96f) pop() },
-                    ) { change, dragAmount ->
-                        if (dragAmount > 0) {
-                            total += dragAmount
-                            change.consume()
-                        }
-                    }
                 },
         ) {
         BackHandler(enabled = stack.isNotEmpty() || dest != Dest.Feed) {
@@ -795,6 +782,28 @@ fun MceApp() {
                     },
                 )
             }
+        }
+        // v0.4.30：左边缘右滑返回（20dp 热区，避开顶栏/底部操作区），不再让全屏手势参与滚动
+        if (stack.isNotEmpty()) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(top = 72.dp, bottom = 96.dp)
+                    .fillMaxHeight()
+                    .width(20.dp)
+                    .pointerInput(stack.isNotEmpty()) {
+                        var total = 0f
+                        detectHorizontalDragGestures(
+                            onDragStart = { total = 0f },
+                            onDragEnd = { if (total > 96f) pop() },
+                        ) { change, dragAmount ->
+                            if (dragAmount > 0) {
+                                total += dragAmount
+                                change.consume()
+                            }
+                        }
+                    },
+            )
         }
         } // 关闭「右侧内容模糊」容器
     }
