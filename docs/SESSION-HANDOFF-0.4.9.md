@@ -116,6 +116,13 @@
 - 真机验证：首页实底/footer 图标与占位；帖子中性底+全宽图+新版操作行+更多菜单+统计行；打赏明细弹窗；楼层「···」弹楼层操作；操作行「回复」聚焦输入框并弹键盘；图片查看器「图片操作」菜单；发帖页 1 字草稿不弹恢复、10 字草稿重进弹窗且「继续编辑」可恢复、「直接退出」可丢弃
 - 单测 216 通过；本轮未跑冒烟
 
+## 2026-12-22 · P2 第五批：拆分 SettingsScreen（进行中）
+- 抽出 `SettingsAppearanceSection`（大屏布局、明暗模式、定时深色、字体/正文字号、背景图、启动页首图及其本地状态/选图器）
+- 抽出 `SettingsUpdateSection`（检查更新、灰度开关、beta 回滚、暂停自动检查及其本地回滚状态）
+- SettingsScreen 由 1027 行降至 490 行；内容/存储、通知、诊断、账号等区段仍在主 Composable 内
+- 单测：268 项通过；release 构建/安装成功，真机可打开设置页（未滚到更新区点验）
+- 下一步继续：PersonalScreens → SearchScreen → PostContent（并视需要继续拆 SettingsScreen 剩余区段）
+
 ## 2026-12-22 · P2 第四批：拆分 MceApp（进行中）
 - 更新状态抽到 `MceUpdateController`：更新检查/下载/校验/紧急更新/延后弹窗状态；新增 `MceUpdateLogic` 纯分支判断（3 项单测）→ **268 测试通过**
 - 抽出 `MceDrawerContent`（抽屉玻璃底板、导航菜单、板块分组、拖动高亮/菜单状态）与 `MceUpdateDialogHost`、`MceAppOverlays`（应用内 Toast、开发者留言）
