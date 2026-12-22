@@ -1,0 +1,342 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+package cn.mce.starlight.ui
+
+import cn.mce.starlight.core.runCatchingCancellable
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import android.net.Uri
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.ClickableText
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Color
+import cn.mce.starlight.data.HiddenKind
+import cn.mce.starlight.data.MediaKind
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import cn.mce.starlight.data.TextKind
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
+import cn.mce.starlight.data.Boards
+import cn.mce.starlight.data.HttpForumRepository
+import cn.mce.starlight.data.Post
+import cn.mce.starlight.data.ContentBlock
+import cn.mce.starlight.data.PollData
+import cn.mce.starlight.data.PostActions
+import cn.mce.starlight.data.RateClient
+import cn.mce.starlight.data.SmileyClient
+import cn.mce.starlight.data.ThreadDetail
+import coil.compose.AsyncImage
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * 正文文字块（v0.3.8）：
+ * - 彩色文字 / 加粗 / 斜体 / 下划线 / 删除线 / `<font size>` 通过 AnnotatedString 还原；
+ * - 行距比默认 bodyMedium 略宽（中文长帖更好读）；
+ * - 引用块（kind = Quote）用左侧竖条 + 灰色小字区分。
+ * `remember(block)` 避免每次重组都重建 AnnotatedString。
+ */
+/** 正文里的网址（v0.3.10）：点击直接用系统默认浏览器打开 */
+private val postUrlRegex = Regex("""https?://[^\s<>"'，。；、）】\[\]]+""")
+
+@Composable
+internal fun PostTextBlock(block: ContentBlock.Text) {
+    val baseColor = MaterialTheme.colorScheme.onSurface
+    val quotedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val linkColor = MaterialTheme.colorScheme.primary
+    // v0.3.10：可点击的网址 = 解析层给出的 <a href> 区间 + 正文里裸写的 http(s) 链接
+    val urlRanges = remember(block) {
+        val fromHtml = block.links.map { Triple(it.start, it.end, it.url) }
+        val fromText = postUrlRegex.findAll(block.text)
+            .map { m -> Triple(m.range.first, m.range.last + 1, m.value) }
+            .toList()
+        (fromHtml + fromText)
+            .filter { it.first >= 0 && it.second <= block.text.length && it.second > it.first }
+            .distinctBy { it.first to it.second }
+    }
+    val annotated = remember(block, baseColor, quotedColor, linkColor) {
+        buildAnnotatedString {
+            append(block.text)
+            block.spans.forEach { span ->
+                val start = span.start.coerceIn(0, block.text.length)
+                val end = span.end.coerceIn(start, block.text.length)
+                if (end <= start) return@forEach
+                val color = span.color?.let { Color(it) }
+                addStyle(
+                    SpanStyle(
+                        color = color ?: (if (block.kind == TextKind.Quote) quotedColor else baseColor),
+                        fontWeight = if (span.bold) FontWeight.Bold else null,
+                        fontStyle = if (span.italic) FontStyle.Italic else null,
+                        textDecoration = when {
+                            span.underline && span.strike -> TextDecoration.combine(
+                                listOf(TextDecoration.Underline, TextDecoration.LineThrough),
+                            )
+                            span.underline -> TextDecoration.Underline
+                            span.strike -> TextDecoration.LineThrough
+                            else -> null
+                        },
+                        fontSize = span.sizeEm?.let { androidx.compose.ui.unit.TextUnit(it, androidx.compose.ui.unit.TextUnitType.Em) } ?: androidx.compose.ui.unit.TextUnit.Unspecified,
+                    ),
+                    start,
+                    end,
+                )
+            }
+            // 网址高亮 + 可点击（点击自动拉起系统默认浏览器）
+            urlRanges.forEach { (start, end, _) ->
+                addStyle(
+                    SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline),
+                    start,
+                    end,
+                )
+            }
+        }
+    }
+    val uriHandler = LocalUriHandler.current
+    val onUrlClick: (Int) -> Unit = { offset ->
+        urlRanges.firstOrNull { offset >= it.first && offset < it.second }?.let { (_, _, url) ->
+            runCatchingCancellable { uriHandler.openUri(url) }
+        }
+    }
+    val textStyle = if (block.kind == TextKind.Quote) {
+        MaterialTheme.typography.bodySmall.copy(lineHeight = 21.sp)
+    } else {
+        MaterialTheme.typography.bodyMedium.copy(lineHeight = 23.sp, fontSize = 15.sp)
+    }
+    if (block.kind == TextKind.Quote) {
+        // v0.4.1：被引用的内容加独立引用框（圆角 + 浅底色 + 「引用」标签），与正文区分
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+        ) {
+            Text(
+                "引用",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.padding(top = 2.dp))
+            ClickableText(
+                text = annotated,
+                style = textStyle.copy(color = quotedColor),
+                onClick = onUrlClick,
+            )
+        }
+    } else {
+        ClickableText(
+            text = annotated,
+            style = textStyle.copy(color = baseColor),
+            onClick = onUrlClick,
+        )
+    }
+}
+
+/**
+ * v0.4.0：帖子里的表格（`[table]`/HTML 表格）按行列渲染：
+ * 表头高亮、单元格描边、超宽表格可横向滚动（长表格比以前摊平成文字好读很多）。
+ */
+@Composable
+internal fun PostTableBlock(table: ContentBlock.Table) {
+    val borderColor = MaterialTheme.colorScheme.outlineVariant
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .border(1.dp, borderColor, RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(8.dp)),
+    ) {
+        table.rows.forEachIndexed { rowIndex, row ->
+            Row(Modifier.fillMaxWidth()) {
+                row.forEach { cell ->
+                    val isHeader = rowIndex == 0 && table.hasHeader
+                    Box(
+                        Modifier
+                            .widthIn(min = 96.dp, max = 240.dp)
+                            .background(if (isHeader) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
+                            .border(0.5.dp, borderColor)
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = cell,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = if (isHeader) FontWeight.SemiBold else null,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * v0.4.8：隐藏内容提示卡片。
+ * 论坛对无权限用户只返回一句提示文字（回复可见 / 登录可见 / 积分购买可见 / 需要密码），
+ * 单独渲染成醒目卡片，提示用户如何查看。
+ */
+@Composable
+internal fun PostHiddenBlock(block: ContentBlock.Hidden) {
+    val label = when (block.kind) {
+        HiddenKind.Reply -> "回复后可见"
+        HiddenKind.Login -> "登录后可见"
+        HiddenKind.Points -> "需积分 / 购买后可见"
+        HiddenKind.Password -> "需要密码查看"
+        HiddenKind.Other -> "隐藏内容"
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                MaterialTheme.colorScheme.surfaceVariant,
+                RoundedCornerShape(10.dp),
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "🔒",
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (block.text.isNotBlank()) {
+                Text(
+                    block.text,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * v0.4.8：媒体块（视频 / 音频 / 嵌入链接）。
+ * 应用内不内嵌播放器，点击用系统播放器或浏览器打开，避免额外依赖与版权问题。
+ */
+@Composable
+internal fun PostMediaBlock(block: ContentBlock.Media) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val label = when (block.kind) {
+        MediaKind.Video -> "视频"
+        MediaKind.Audio -> "音频"
+        MediaKind.Other -> "媒体"
+    }
+    val icon = when (block.kind) {
+        MediaKind.Audio -> "🎵"
+        else -> "🎬"
+    }
+    val host = runCatchingCancellable { android.net.Uri.parse(block.url).host }.getOrNull() ?: block.url
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
+            .clickable {
+                runCatchingCancellable {
+                    ctx.startActivity(
+                        android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(block.url)),
+                    )
+                }
+            }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(icon, style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                label + " · " + host,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                block.url,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text("打开", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+    }
+}

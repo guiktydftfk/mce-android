@@ -116,6 +116,13 @@
 - 真机验证：首页实底/footer 图标与占位；帖子中性底+全宽图+新版操作行+更多菜单+统计行；打赏明细弹窗；楼层「···」弹楼层操作；操作行「回复」聚焦输入框并弹键盘；图片查看器「图片操作」菜单；发帖页 1 字草稿不弹恢复、10 字草稿重进弹窗且「继续编辑」可恢复、「直接退出」可丢弃
 - 单测 216 通过；本轮未跑冒烟
 
+## 2026-12-22 · P2 第七批：拆分 SearchScreen 与 PostContent（进行中）
+- SearchScreen：`SearchMemory` 抽到独立文件；`SearchHistoryBar`、`SearchAdvancedPanel` 抽出；搜索主屏 655 → 483 行
+- PostContent：正文块渲染（文字/表格/隐藏内容/媒体）拆到 `PostBlocks.kt`；PostContent 621 → 384 行，PostBlocks 342 行
+- 外层重逻辑（搜索查询/分页、MyThreads/MyReplies 状态等）未改；268 项单测仍通过
+- release 构建/安装成功；真机验证：抽屉进入搜索页正常（搜索历史正常显示），从首页进入帖子详情正常
+- 下一步继续：若按“主 Composable 也要变小”严格收尾，需要给 ThreadDetailScreen（1192 行）、NewThreadScreen（1426 行）、MceApp（878 行）再做状态持有者/剩余区段拆分；否则本轮拆分可作为结构整理结果
+
 ## 2026-12-22 · P2 第六批：拆分 PersonalScreens 为单屏文件（进行中）
 - 删除 785 行的 `PersonalScreens.kt`，拆成：
   - `PersonalUiCommon.kt`（PState、topPadding）

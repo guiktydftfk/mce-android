@@ -59,28 +59,6 @@ import cn.mce.starlight.data.SearchClient
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 
-/**
- * v0.4.11：搜索会话记忆（进程内）。
- * 单页渲染架构下，从搜索结果进入帖子/用户页后 SearchScreen 会被销毁重建；
- * 之前只缓存了列表滚动位置，查询词与结果全部丢失（返回后是空白搜索页）。
- * 这里把查询与结果状态留在进程内存里，返回时原样恢复。
- */
-private object SearchMemory {
-    var mode = "thread"
-    var keyword = ""
-    var error: String? = null
-    var notice: String? = null
-    var threads: List<SearchClient.Hit> = emptyList()
-    var searchPage = 1
-    var users: List<SearchClient.UserHit> = emptyList()
-    var showAdvanced = false
-    var author = ""
-    var boardIndex = -1
-    var daysIndex = 0
-    var orderIndex = 0
-    var resultFilter = ""
-}
-
 /** 搜索：帖子 / 用户 + 高级搜索（作者、版块、时间、排序） */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -110,11 +88,8 @@ fun SearchScreen(
     var showAdvanced by remember { mutableStateOf(SearchMemory.showAdvanced) }
     var author by remember { mutableStateOf(SearchMemory.author) }
     var boardIndex by remember { mutableStateOf(SearchMemory.boardIndex) }
-    var boardExpanded by remember { mutableStateOf(false) }
     var daysIndex by remember { mutableStateOf(SearchMemory.daysIndex) }
-    var daysExpanded by remember { mutableStateOf(false) }
     var orderIndex by remember { mutableStateOf(SearchMemory.orderIndex) }
-    var orderExpanded by remember { mutableStateOf(false) }
     // v0.4.8：结果内筛选（在已加载结果里按关键词再筛）
     var resultFilter by remember { mutableStateOf(SearchMemory.resultFilter) }
 
@@ -233,60 +208,10 @@ fun SearchScreen(
 
             // v0.4.4：搜索历史（输入为空时显示，点一下直接再搜）
             if (keyword.isBlank()) {
-                // v0.4.7：搜索历史支持单条删除 + 清空
-                var hist by remember { mutableStateOf(cn.mce.starlight.core.SearchHistory.items()) }
-                if (hist.isNotEmpty()) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 12.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        hist.forEach { h ->
-                            Row(
-                                Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    h,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier
-                                        .clickable { keyword = h; doSearch() }
-                                        .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-                                )
-                                // v0.4.13：× 独立成 28dp 触控块并拉开间距，避免点删除时误触搜索
-                                Box(
-                                    Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .clickable {
-                                            cn.mce.starlight.core.SearchHistory.remove(h)
-                                            hist = cn.mce.starlight.core.SearchHistory.items()
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        "×",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-                        Text(
-                            "清空",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .clickable { cn.mce.starlight.core.SearchHistory.clear() }
-                                .padding(horizontal = 8.dp, vertical = 5.dp),
-                        )
-                    }
-                }
+                SearchHistoryBar(onPick = { h ->
+                    keyword = h
+                    doSearch()
+                })
             }
 
             // query + button
@@ -310,115 +235,18 @@ fun SearchScreen(
 
             // advanced panel
             if (showAdvanced && mode == "thread") {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    OutlinedTextField(
-                        value = author,
-                        onValueChange = { author = it },
-                        label = { Text("作者（可选）") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    ExposedDropdownMenuBox(
-                        expanded = boardExpanded,
-                        onExpandedChange = { boardExpanded = !boardExpanded },
-                    ) {
-                        OutlinedTextField(
-                            value = if (boardIndex >= 0) Boards.all[boardIndex].name else "全部版块",
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("版块") },
-                            trailingIcon = {
-                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = boardExpanded)
-                            },
-                            modifier = Modifier
-                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                                .fillMaxWidth(),
-                        )
-                        ExposedDropdownMenu(
-                            expanded = boardExpanded,
-                            onDismissRequest = { boardExpanded = false },
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("全部版块") },
-                                onClick = { boardIndex = -1; boardExpanded = false },
-                            )
-                            Boards.all.forEachIndexed { index, board ->
-                                DropdownMenuItem(
-                                    text = { Text(board.name) },
-                                    onClick = { boardIndex = index; boardExpanded = false },
-                                )
-                            }
-                        }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ExposedDropdownMenuBox(
-                            expanded = daysExpanded,
-                            onExpandedChange = { daysExpanded = !daysExpanded },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            OutlinedTextField(
-                                value = dayOptions[daysIndex].second,
-                                onValueChange = {},
-                                readOnly = true,
-                                label = { Text("时间") },
-                                trailingIcon = {
-                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = daysExpanded)
-                                },
-                                modifier = Modifier
-                                    .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                                    .fillMaxWidth(),
-                            )
-                            ExposedDropdownMenu(
-                                expanded = daysExpanded,
-                                onDismissRequest = { daysExpanded = false },
-                            ) {
-                                dayOptions.forEachIndexed { index, option ->
-                                    DropdownMenuItem(
-                                        text = { Text(option.second) },
-                                        onClick = { daysIndex = index; daysExpanded = false },
-                                    )
-                                }
-                            }
-                        }
-
-                        ExposedDropdownMenuBox(
-                            expanded = orderExpanded,
-                            onExpandedChange = { orderExpanded = !orderExpanded },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            OutlinedTextField(
-                                value = orderOptions[orderIndex].second,
-                                onValueChange = {},
-                                readOnly = true,
-                                label = { Text("排序") },
-                                trailingIcon = {
-                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = orderExpanded)
-                                },
-                                modifier = Modifier
-                                    .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                                    .fillMaxWidth(),
-                            )
-                            ExposedDropdownMenu(
-                                expanded = orderExpanded,
-                                onDismissRequest = { orderExpanded = false },
-                            ) {
-                                orderOptions.forEachIndexed { index, option ->
-                                    DropdownMenuItem(
-                                        text = { Text(option.second) },
-                                        onClick = { orderIndex = index; orderExpanded = false },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                SearchAdvancedPanel(
+                    author = author,
+                    onAuthorChange = { author = it },
+                    boardIndex = boardIndex,
+                    onBoardIndexChange = { boardIndex = it },
+                    daysIndex = daysIndex,
+                    onDaysIndexChange = { daysIndex = it },
+                    orderIndex = orderIndex,
+                    onOrderIndexChange = { orderIndex = it },
+                    dayOptions = dayOptions,
+                    orderOptions = orderOptions,
+                )
             }
 
             if (loading) {
