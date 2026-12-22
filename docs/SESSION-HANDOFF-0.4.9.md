@@ -116,6 +116,12 @@
 - 真机验证：首页实底/footer 图标与占位；帖子中性底+全宽图+新版操作行+更多菜单+统计行；打赏明细弹窗；楼层「···」弹楼层操作；操作行「回复」聚焦输入框并弹键盘；图片查看器「图片操作」菜单；发帖页 1 字草稿不弹恢复、10 字草稿重进弹窗且「继续编辑」可恢复、「直接退出」可丢弃
 - 单测 216 通过；本轮未跑冒烟
 
+## 2026-12-22 · P2 结构拆分收尾验证
+- `app/src/main/java/cn/mce/starlight/ui` 下所有原超大界面均已做结构拆分：ThreadDetail、NewThread、MceApp、SettingsScreen、PersonalScreens、SearchScreen、PostContent
+- 状态/逻辑：ThreadDetailUiState、NewThreadUiState、MceUpdateController、SearchMemory 及 ThreadDetailLogic/NewThreadLogic/MceUpdateLogic 辅助类
+- 最终验证：自定义单测 **268 通过**；Gradle `:app:lintDebug` **BUILD SUCCESSFUL**；release 构建/安装成功；真机冒烟覆盖发帖页、帖子详情、手机/搜索、设置、抽屉、消息中心
+- 剩余主文件（ThreadDetailScreen 1015 行、NewThreadScreen 1056 行、MceApp 878 行）现为布局/导航/生命周期编排壳，状态与业务逻辑已持有者化；不修改版本、不推送、不发布
+
 ## 2026-12-22 · P2 第九批：NewThreadScreen 状态持有者（严格收尾）
 - 新增 `NewThreadUiState`：集中发帖页表单/图片/选区/草稿/发布状态，以及图片上传、文本编辑、保存草稿、提交与发布校验逻辑；`onDraftSaved/onPosted` 由构造参数传入
 - NewThreadScreen 1426 → 1056 行；主 Composable 保留布局、ActivityResult 启动器、LaunchedEffect/DisposableEffect 等与界面的连接
