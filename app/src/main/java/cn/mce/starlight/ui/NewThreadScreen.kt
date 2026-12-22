@@ -122,16 +122,6 @@ internal data class ComposeImage(
     val error: String? = null,
 )
 
-/** 发布校验提示：用户补上对应内容后自动从底部消失 */
-private val ComposeValidationTips = setOf(
-    "请先填写标题",
-    "请选择主题分类（必选）",
-    "请填写正文",
-    "投票至少需要 2 个选项",
-    "图片还在上传中，请稍候",
-    "有图片上传失败，请重试或删除后再发布",
-)
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun NewThreadScreen(
@@ -209,7 +199,6 @@ fun NewThreadScreen(
     var parseUrlOff by remember { mutableStateOf(draft?.parseUrlOff ?: false) }
     var creditTimes by remember { mutableStateOf(draft?.creditTimes ?: "") }
     var creditValue by remember { mutableStateOf(draft?.creditValue ?: "") }
-    var showOptions by remember { mutableStateOf(false) }
     // 草稿 id：从草稿箱进入时带上，发布成功或重新保存时复用
     var draftId by remember { mutableStateOf(draft?.id) }
     var draftTip by remember { mutableStateOf<String?>(null) }
@@ -282,7 +271,7 @@ fun NewThreadScreen(
 
     // v0.4.10：用户补上缺失项后自动清掉校验提示（避免旧提示一直挂在底部）
     LaunchedEffect(subject, contentField.text, selectedCategory?.id, pollChoices.size, images.size) {
-        draftTip?.let { if (it in ComposeValidationTips) draftTip = null }
+        draftTip?.let { if (it in NewThreadLogic.validationTips) draftTip = null }
     }
 
     // v0.4.10：本地埋点——发帖页进入次数（自检报告可见，不上报）
@@ -427,10 +416,8 @@ fun NewThreadScreen(
     /** 删除一张图片，同时把正文里的 [attach] 标记去掉 */
     fun removeImageItem(item: ComposeImage) {
         images.removeAll { it.key == item.key }
-        val aid = item.aid ?: return
-        val marker = "[attach]$aid[/attach]"
         contentField = TextFieldValue(
-            text = contentField.text.replace(marker, "").replace(Regex("""\n{3,}"""), "\n\n"),
+            text = NewThreadLogic.stripAttachment(contentField.text, item.aid),
         )
     }
 
@@ -727,35 +714,27 @@ fun NewThreadScreen(
         val pollMissing = pollMode && pollChoices.size < 2
         val uploadingImages = images.any { it.uploading }
         val failedImages = images.any { it.failed }
-        val field = when {
-            titleMissing -> "title"
-            categoryMissing -> "category"
-            bodyMissing -> "body"
-            pollMissing -> "poll"
-            uploadingImages -> "uploading"
-            failedImages -> "images"
-            else -> ""
-        }
-        categoryError = field == "category"
+        val field = NewThreadLogic.validationField(
+            titleBlank = titleMissing,
+            categoryMissing = categoryMissing,
+            bodyBlank = bodyMissing,
+            pollMissing = pollMissing,
+            uploadingImages = uploadingImages,
+            failedImages = failedImages,
+        )
+        categoryError = field == NewThreadLogic.FIELD_CATEGORY
         if (field.isNotEmpty()) {
             DiagStats.recordCompose("validate_fail:$field")
-            draftTip = when (field) {
-                "title" -> "请先填写标题"
-                "category" -> "请选择主题分类（必选）"
-                "body" -> "请填写正文"
-                "poll" -> "投票至少需要 2 个选项"
-                "uploading" -> "图片还在上传中，请稍候"
-                else -> "有图片上传失败，请重试或删除后再发布"
-            }
+            draftTip = NewThreadLogic.validationMessage(field)
             scope.launch {
                 runCatchingCancellable {
                     when (field) {
-                        "title", "category" -> pageScroll.animateScrollTo(0)
-                        "body" -> {
+                        NewThreadLogic.FIELD_TITLE, NewThreadLogic.FIELD_CATEGORY -> pageScroll.animateScrollTo(0)
+                        NewThreadLogic.FIELD_BODY -> {
                             bodyBiv.bringIntoView()
                             bodyFocus.requestFocus()
                         }
-                        "poll" -> {
+                        NewThreadLogic.FIELD_POLL -> {
                             pollBiv.bringIntoView()
                             pollFocus.requestFocus()
                         }
@@ -770,30 +749,21 @@ fun NewThreadScreen(
 
     // v0.4.12：自动恢复前先问一句（继续编辑 / 新建空白），不再直接覆盖新帖现场
     pendingRestoreDraft?.let { d ->
-        AlertDialog(
-            onDismissRequest = {
+        NewThreadRestoreDraftDialog(
+            draft = d,
+            onContinue = {
+                activeDraft = d
+                draftId = d.id
+                pendingRestoreDraft = null
+                restoredDraftNotice = true
+            },
+            onNewBlank = {
                 cn.mce.starlight.core.UiMemory.putInt("draft_skip_${d.id}", 1)
                 pendingRestoreDraft = null
             },
-            title = { Text("发现未完成的草稿") },
-            text = {
-                val preview = d.title.trim().ifBlank { d.content.trim() }.replace('\n', ' ').take(40)
-                Text("「$preview」\n要继续编辑这份草稿，还是新建一篇空白帖子？")
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    activeDraft = d
-                    draftId = d.id
-                    pendingRestoreDraft = null
-                    restoredDraftNotice = true
-                }) { Text("继续编辑") }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    // 不删除草稿，留在草稿箱；只是本次进程不再重复询问
-                    cn.mce.starlight.core.UiMemory.putInt("draft_skip_${d.id}", 1)
-                    pendingRestoreDraft = null
-                }) { Text("新建空白") }
+            onDismiss = {
+                cn.mce.starlight.core.UiMemory.putInt("draft_skip_${d.id}", 1)
+                pendingRestoreDraft = null
             },
         )
     }
@@ -1170,196 +1140,40 @@ fun NewThreadScreen(
 
         // v0.4.10：图片九宫格（单张进度 / 失败重试 / 删除确认 / 点击看大图）
         if (images.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                images.chunked(3).forEach { rowItems ->
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        rowItems.forEach { item ->
-                            Box(
-                                Modifier
-                                    .size(88.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                                    .clickable {
-                                        viewerStartIndex = images.indexOf(item).coerceAtLeast(0)
-                                        showImageViewer = true
-                                        DiagStats.recordCompose("image_preview")
-                                    },
-                            ) {
-                                if (item.uri != Uri.EMPTY) {
-                                    AsyncImage(
-                                        model = item.uri,
-                                        contentDescription = "已选图片",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                } else {
-                                    Text(
-                                        "已上传",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.align(Alignment.Center),
-                                    )
-                                }
-                                if (item.uploading) {
-                                    Box(
-                                        Modifier
-                                            .fillMaxSize()
-                                            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.5f)),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            if (item.progress in 1..99) "${item.progress}%" else "上传中…",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = androidx.compose.ui.graphics.Color.White,
-                                        )
-                                    }
-                                }
-                                if (item.failed) {
-                                    Box(
-                                        Modifier
-                                            .fillMaxSize()
-                                            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.62f)),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Text(
-                                                "上传失败",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = androidx.compose.ui.graphics.Color.White,
-                                            )
-                                            TextButton(onClick = { scope.launch { uploadOne(item) } }) { Text("重试") }
-                                        }
-                                    }
-                                }
-                                Text(
-                                    "×",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .background(
-                                            MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
-                                            RoundedCornerShape(8.dp),
-                                        )
-                                        .clickable { pendingDeleteImage = item }
-                                        .padding(horizontal = 6.dp, vertical = 1.dp),
-                                )
-                            }
-                        }
-                        if (rowItems.size < 3) {
-                            repeat(3 - rowItems.size) { Spacer(Modifier.size(88.dp)) }
-                        }
-                    }
-                }
-                images.lastOrNull { it.failed }?.error?.let { err ->
-                    Text(
-                        "图片上传失败：$err",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
-        }
-
-        // v0.4.10（A4/C7）：折叠区加 48dp 可点区域，收起时外露已改选项摘要
-        val optionSummary = buildList {
-            if (hiddenReplies) add("回帖仅作者可见")
-            if (!noticeAuthor) add("不接收回复通知")
-            if (orderType) add("回帖倒序")
-            if (!useSign) add("不使用签名")
-            if (disableSmiley) add("禁用表情")
-            if (parseUrlOff) add("禁用链接识别")
-            if (creditTimes.isNotBlank() || creditValue.isNotBlank()) add("回帖奖励")
-        }.joinToString(" · ")
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-            modifier = Modifier
-                .fillMaxWidth()
-                .animateContentSize(tween(150))
-                .semantics { stateDescription = if (showOptions) "已展开" else "已收起" }
-                .clickable {
-                    showOptions = !showOptions
-                    DiagStats.recordCompose(if (showOptions) "options_expand" else "options_collapse")
+            NewThreadImageGrid(
+                images = images,
+                onPreview = { item ->
+                    viewerStartIndex = images.indexOf(item).coerceAtLeast(0)
+                    showImageViewer = true
+                    DiagStats.recordCompose("image_preview")
                 },
-        ) {
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "可见性与附加选项",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(if (showOptions) "▲" else "▼", color = MaterialTheme.colorScheme.primary)
-                }
-                if (!showOptions) {
-                    Text(
-                        optionSummary.ifBlank { "默认设置" },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
-            }
+                onRetry = { item -> scope.launch { uploadOne(item) } },
+                onDelete = { item -> pendingDeleteImage = item },
+            )
         }
 
-        if (showOptions) {
-            Column(Modifier.fillMaxWidth().animateContentSize(tween(150)), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                // v0.4.8：可见性与附加选项（Discuz 阅读权限由论坛设置控制，这里映射可用的可见性开关）
-                Text(
-                    "可见性（阅读权限由论坛控制）",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                OptionRow("回帖仅作者可见", hiddenReplies) { hiddenReplies = it }
-                Text(
-                    "开启后，其他用户看不到本主题的回帖内容",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
-                )
-                OptionRow("接收回复通知", noticeAuthor) { noticeAuthor = it }
-                Text(
-                    "有人回复本主题时通过站内提醒通知你",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
-                )
-                Text(
-                    "其它选项",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-                OptionRow("回帖倒序排列", orderType) { orderType = it }
-                OptionRow("使用个人签名", useSign) { useSign = it }
-                OptionRow("禁用表情", disableSmiley) { disableSmiley = it }
-                OptionRow("禁用链接识别", parseUrlOff) { parseUrlOff = it }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("回帖奖励", style = MaterialTheme.typography.bodySmall)
-                    Spacer(Modifier.size(8.dp))
-                    OutlinedTextField(
-                        value = creditTimes,
-                        onValueChange = { creditTimes = it },
-                        label = { Text("次数") },
-                        singleLine = true,
-                        modifier = Modifier.size(width = 90.dp, height = 56.dp),
-                    )
-                    Spacer(Modifier.size(6.dp))
-                    OutlinedTextField(
-                        value = creditValue,
-                        onValueChange = { creditValue = it },
-                        label = { Text("每次值") },
-                        singleLine = true,
-                        modifier = Modifier.size(width = 90.dp, height = 56.dp),
-                    )
-                }
-            }
-        }
+        NewThreadOptionsSection(
+            values = NewThreadOptionValues(
+                hiddenReplies = hiddenReplies,
+                noticeAuthor = noticeAuthor,
+                orderType = orderType,
+                useSign = useSign,
+                disableSmiley = disableSmiley,
+                parseUrlOff = parseUrlOff,
+                creditTimes = creditTimes,
+                creditValue = creditValue,
+            ),
+            onChange = { v ->
+                hiddenReplies = v.hiddenReplies
+                noticeAuthor = v.noticeAuthor
+                orderType = v.orderType
+                useSign = v.useSign
+                disableSmiley = v.disableSmiley
+                parseUrlOff = v.parseUrlOff
+                creditTimes = v.creditTimes
+                creditValue = v.creditValue
+            },
+        )
 
         (formError ?: error)?.let {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1491,7 +1305,7 @@ fun NewThreadScreen(
                         ) { Text(if (draftId != null) "更新草稿" else "存草稿") }
                     }
                     draftTip?.let {
-                        val isError = it in ComposeValidationTips ||
+                        val isError = it in NewThreadLogic.validationTips ||
                             it.startsWith("图片上传失败") ||
                             (error != null && it == error)
                         Text(
@@ -1512,85 +1326,48 @@ fun NewThreadScreen(
     }
 
     if (showVideoDialog) {
-        AlertDialog(
-            onDismissRequest = { showVideoDialog = false },
-            title = { Text("插入视频") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "填入视频页面地址（B 站 / 腾讯视频 / 优酷等），发布后由论坛播放器解析。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    OutlinedTextField(
-                        value = videoUrl,
-                        onValueChange = { videoUrl = it },
-                        label = { Text("视频地址") },
-                        placeholder = { Text("https://www.bilibili.com/video/BV…") },
-                        singleLine = true,
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val url = videoUrl.trim()
-                    if (url.isBlank()) {
-                        draftTip = "视频地址不能为空"
-                        return@TextButton
-                    }
+        NewThreadVideoDialog(
+            videoUrl = videoUrl,
+            onVideoUrlChange = { videoUrl = it },
+            onInsert = { url ->
+                if (url.isBlank()) {
+                    draftTip = "视频地址不能为空"
+                } else {
                     insertText("[media=x,500,375]$url[/media]")
                     showVideoDialog = false
                     draftTip = "已插入视频（发布后由论坛播放器展开）"
-                }) { Text("插入") }
+                }
             },
-            dismissButton = { TextButton(onClick = { showVideoDialog = false }) { Text("取消") } },
+            onDismiss = { showVideoDialog = false },
         )
     }
 
     // v0.4.10：删除图片二次确认
     pendingDeleteImage?.let { item ->
-        AlertDialog(
-            onDismissRequest = { pendingDeleteImage = null },
-            title = { Text("删除图片") },
-            text = {
-                Text(
-                    if (item.aid != null) "删除后会把正文里对应的图片标记一起去掉。"
-                    else "移除这张上传失败的图片。",
-                )
+        NewThreadDeleteImageDialog(
+            item = item,
+            onDelete = {
+                removeImageItem(it)
+                pendingDeleteImage = null
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    removeImageItem(item)
-                    pendingDeleteImage = null
-                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { pendingDeleteImage = null }) { Text("取消") } },
+            onDismiss = { pendingDeleteImage = null },
         )
     }
 
     if (showExitConfirm) {
-        AlertDialog(
-            onDismissRequest = { showExitConfirm = false },
-            title = { Text("要存入草稿箱吗？") },
-            text = { Text("退出后未发布的标题、正文和图片会丢失。可以先存到草稿箱，之后在「抽屉 → 草稿箱」里继续编辑。") },
-            confirmButton = {
-                TextButton(onClick = {
-                    showExitConfirm = false
-                    saveDraft()
-                    onExit()
-                }) { Text("存草稿并退出") }
+        NewThreadExitConfirmDialog(
+            onSaveDraftAndExit = {
+                showExitConfirm = false
+                saveDraft()
+                onExit()
             },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = {
-                        showExitConfirm = false
-                        // v0.4.10：自动保存的草稿也一并删除，避免下次进页又“恢复”出来
-                        draftId?.let { DraftStore.delete(it) }
-                        onExit()
-                    }) { Text("直接退出", color = MaterialTheme.colorScheme.error) }
-                    TextButton(onClick = { showExitConfirm = false }) { Text("取消") }
-                }
+            onExitWithoutSaving = {
+                showExitConfirm = false
+                // v0.4.10：自动保存的草稿也一并删除，避免下次进页又“恢复”出来
+                draftId?.let { DraftStore.delete(it) }
+                onExit()
             },
+            onDismiss = { showExitConfirm = false },
         )
     }
 
@@ -1614,39 +1391,14 @@ fun NewThreadScreen(
 
     // v0.4.10（B3c）：@ 提示——加载最近私信联系人
     if (showMentionPanel) {
-        AlertDialog(
-            onDismissRequest = { showMentionPanel = false },
-            title = { Text("提醒谁看") },
-            text = {
-                when {
-                    mentionLoading -> Text("正在加载最近联系人…", style = MaterialTheme.typography.bodySmall)
-                    mentionContacts.isEmpty() ->
-                        Text("没有最近私信联系人，可直接在正文里输入 @用户名", style = MaterialTheme.typography.bodySmall)
-                    else -> Column(
-                        Modifier
-                            .heightIn(max = 320.dp)
-                            .verticalScroll(rememberScrollState()),
-                    ) {
-                        mentionContacts.forEach { pm ->
-                            val name = pmPeerName(pm.title)
-                            if (name.isNotBlank()) {
-                                Text(
-                                    name,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            insertText("@${name} ")
-                                            showMentionPanel = false
-                                        }
-                                        .padding(vertical = 10.dp),
-                                )
-                            }
-                        }
-                    }
-                }
+        NewThreadMentionDialog(
+            contacts = mentionContacts,
+            loading = mentionLoading,
+            onPickName = { name ->
+                insertText("@$name ")
+                showMentionPanel = false
             },
-            confirmButton = { TextButton(onClick = { showMentionPanel = false }) { Text("关闭") } },
+            onDismiss = { showMentionPanel = false },
         )
     }
 
@@ -1664,33 +1416,11 @@ fun NewThreadScreen(
     }
 
     // v0.4.10（A5）：草稿上移顶栏；v0.4.11 移除右上角齿轮，板块选择直接显示在正文顶部
-    ImmersiveTopBar(
-        title = "发帖",
+    NewThreadTopBar(
         onMenu = onMenu,
-        actions = {
-            IconButton(
-                onClick = { saveDraft() },
-                // v0.4.13：与底部「存草稿」保持同一禁用态
-                enabled = canSaveDraft,
-            ) {
-                Icon(
-                    Icons.Filled.Check,
-                    contentDescription = if (draftId != null) "更新草稿" else "存草稿",
-                    tint = if (canSaveDraft) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
-                )
-            }
-        },
+        draftId = draftId,
+        canSaveDraft = canSaveDraft,
+        onSaveDraft = { saveDraft() },
     )
-}
-
-/** 从私信会话标题里取对方名字（"我对 X 说" / "X 对我说"） */
-private fun pmPeerName(title: String): String {
-    val t = title.trim()
-    return when {
-        t.startsWith("我对 ") && t.endsWith(" 说") -> t.removePrefix("我对 ").removeSuffix(" 说").trim()
-        t.endsWith(" 对我说") -> t.removeSuffix(" 对我说").trim()
-        else -> t
-    }
 }
 

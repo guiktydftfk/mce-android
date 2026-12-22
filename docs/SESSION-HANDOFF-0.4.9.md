@@ -116,6 +116,13 @@
 - 真机验证：首页实底/footer 图标与占位；帖子中性底+全宽图+新版操作行+更多菜单+统计行；打赏明细弹窗；楼层「···」弹楼层操作；操作行「回复」聚焦输入框并弹键盘；图片查看器「图片操作」菜单；发帖页 1 字草稿不弹恢复、10 字草稿重进弹窗且「继续编辑」可恢复、「直接退出」可丢弃
 - 单测 216 通过；本轮未跑冒烟
 
+## 2026-12-22 · P2 第三批：拆分 NewThreadScreen（进行中）
+- 新增 `NewThreadLogic`（发布校验字段/提示、选项摘要、删除图片时清理 `[attach]`），并补 4 项单测 → **265 测试通过**
+- 抽出 `NewThreadImageGrid`、`NewThreadOptionsSection`、`NewThreadDialogs`（恢复草稿/视频/删除图片/退出确认/@ 面板）、`NewThreadTopBar`
+- NewThreadScreen 由 1696 行降至 1426 行；状态/保存/发布/上传函数仍在主 Composable 内，后续可按需继续拆
+- release 构建/安装后真机验证：发帖页打开正常；展开「更多工具」正常；图片网格/恢复草稿/退出确认等路径未逐一触发
+- 下一步继续：MceApp → SettingsScreen → PersonalScreens → SearchScreen → PostContent
+
 ## 2026-12-22 · P2 第二批：拆分 ThreadDetailScreen（进行中）
 - 新增 `ThreadDetailLogic`（纯逻辑：回帖 BBCode、乐观楼层、筛选、刷新/追加合并、待对齐回复合并）并补 8 项单测 → **261 测试通过**
 - 抽出 `ThreadDetailHeader`（标题/统计/操作区/更多菜单/评分卡）、`ThreadDetailExtras`（特殊帖/附件）、`ThreadShareDialog`、`ThreadDetailOverlays`（密码、目录、@、打赏明细）、`ThreadPostList`（楼层 LazyListScope）
