@@ -31,6 +31,8 @@ object PersonalClient {
         /** v0.4.21：该主题下我最新一条回复的 pid（越大越新），用于按最近回复排序 */
         val lastReplyPid: Int = 0,
     )
+    /** 我的回复分页结果；hasMore 来自页面底部的“加载更多”链接 */
+    data class ReplyPage(val items: List<ReplyItem>, val hasMore: Boolean)
     data class FavoriteItem(val tid: Int, val title: String, val forumName: String?)
     /** 私信会话条目（v0.3.4） */
     data class PmItem(
@@ -67,9 +69,19 @@ object PersonalClient {
     }
 
     /** 我的回复：li.home_thread_reply */
-    suspend fun loadMyReplies(page: Int): List<ReplyItem> = withContext(Dispatchers.IO) {
-        val url = "$BASE/home.php?mod=space&do=thread&view=me&from=space&type=reply&page=$page"
-        parseMyReplies(GenericPageClient.get(url))
+    suspend fun loadMyReplies(page: Int): List<ReplyItem> = loadMyRepliesPage(page).items
+
+    /**
+     * v0.4.24：分页加载“我的回复”。
+     * 第 1 页仍使用原 URL；后续页沿用论坛“加载更多”链接的 `order=dateline` 排序参数。
+     */
+    suspend fun loadMyRepliesPage(page: Int): ReplyPage = withContext(Dispatchers.IO) {
+        val url = if (page <= 1) {
+            "$BASE/home.php?mod=space&do=thread&view=me&from=space&type=reply&page=$page"
+        } else {
+            "$BASE/home.php?mod=space&do=thread&view=me&type=reply&order=dateline&from=space&page=$page"
+        }
+        parseMyRepliesPage(GenericPageClient.get(url))
     }
 
     /**
@@ -79,9 +91,19 @@ object PersonalClient {
      * 输出（最新回复的主题不一定在上面）。旧实现直接按页面顺序展示，刚回复的主题会沉在底部，
      * 看起来像“我的回复不更新”。这里按该主题下最后一条回复的 pid（越大越新）倒序排列。
      */
-    internal fun parseMyReplies(html: String): List<ReplyItem> {
+    internal fun parseMyReplies(html: String): List<ReplyItem> =
+        parseMyRepliesDoc(Jsoup.parse(html, BASE))
+
+    internal fun parseMyRepliesPage(html: String): ReplyPage {
         val doc = Jsoup.parse(html, BASE)
-        return doc.select("li.home_thread_reply, li[class*=home_thread_reply]").mapNotNull { li ->
+        return ReplyPage(
+            items = parseMyRepliesDoc(doc),
+            hasMore = doc.selectFirst("a[class*=morelink]") != null,
+        )
+    }
+
+    private fun parseMyRepliesDoc(doc: org.jsoup.nodes.Document): List<ReplyItem> =
+        doc.select("li.home_thread_reply, li[class*=home_thread_reply]").mapNotNull { li ->
             val link = li.selectFirst("div.mbm a, a[href*=ptid], a[href*=tid]") ?: return@mapNotNull null
             val tid = tidRegex.find(link.attr("href"))?.groupValues?.get(1)?.toIntOrNull()
                 ?: return@mapNotNull null
@@ -97,6 +119,18 @@ object PersonalClient {
             }.maxOrNull() ?: 0
             ReplyItem(tid, link.text().trim(), content, time, forum, lastReplyPid)
         }.sortedWith(
+            compareByDescending<ReplyItem> { it.lastReplyPid }
+                .thenByDescending { it.tid },
+        )
+
+    /** v0.4.24：合并“我的回复”多页结果；同主题保留最新条目，整体按最新回复 pid 倒序 */
+    internal fun mergeReplyPages(existing: List<ReplyItem>, incoming: List<ReplyItem>): List<ReplyItem> {
+        val byTid = LinkedHashMap<Int, ReplyItem>()
+        (existing + incoming).forEach { item ->
+            val prev = byTid[item.tid]
+            if (prev == null || item.lastReplyPid > prev.lastReplyPid) byTid[item.tid] = item
+        }
+        return byTid.values.sortedWith(
             compareByDescending<ReplyItem> { it.lastReplyPid }
                 .thenByDescending { it.tid },
         )

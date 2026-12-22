@@ -51,4 +51,35 @@ class MyRepliesParseTest {
 
         assertEquals(listOf(20, 10), items.map { it.tid })
     }
+
+    @Test
+    fun pageHasMoreFollowsMoreLink() {
+        val body = """
+            <li class="home_thread_reply">
+              <div class="mbm"><a href="forum.php?mod=redirect&amp;goto=findpost&amp;ptid=10&amp;pid=">A</a></div>
+              <p class="my_reply"><a href="forum.php?mod=redirect&amp;goto=findpost&amp;ptid=10&amp;pid=900">A回复</a></p>
+            </li>
+        """.trimIndent()
+        val withMore = PersonalClient.parseMyRepliesPage(
+            body + """<a href="home.php?mod=space&type=reply&order=dateline" class="morelink" data-num="50-1">加载更多</a>""",
+        )
+        val withoutMore = PersonalClient.parseMyRepliesPage(body)
+
+        assertEquals(1, withMore.items.size)
+        assertEquals(true, withMore.hasMore)
+        assertEquals(false, withoutMore.hasMore)
+    }
+
+    @Test
+    fun mergeReplyPagesDedupesThreadsAndUsesLatestPid() {
+        val old = PersonalClient.ReplyItem(1, "主题1", "旧回复", null, null, lastReplyPid = 100)
+        val newer = PersonalClient.ReplyItem(1, "主题1", "新回复", null, null, lastReplyPid = 200)
+        val other = PersonalClient.ReplyItem(2, "主题2", "回复2", null, null, lastReplyPid = 150)
+
+        val merged = PersonalClient.mergeReplyPages(listOf(old), listOf(newer, other))
+
+        assertEquals(listOf(1, 2), merged.map { it.tid })
+        assertEquals(listOf(200, 150), merged.map { it.lastReplyPid })
+        assertEquals("新回复", merged.first().content)
+    }
 }

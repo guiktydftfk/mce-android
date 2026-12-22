@@ -113,6 +113,8 @@ object PostActions {
         val error: String? = null,
         val code: Int? = null,
         val bytes: ByteArray? = null,
+        /** v0.4.24：连网络都没走完的失败（可做一次保守重试） */
+        val networkError: Boolean = false,
     ) {
         val ok: Boolean get() = aid != null
     }
@@ -306,7 +308,9 @@ object PostActions {
         }
         val failure = outcome.exceptionOrNull()
         if (failure is CancellationException) throw failure
-        outcome.getOrElse { UploadResult(null, "上传失败：" + (it.message ?: "网络错误")) }
+        outcome.getOrElse {
+            UploadResult(null, "上传失败：" + (it.message ?: "网络错误"), networkError = true)
+        }
     }
 
     private fun parseUploadStatus(resp: String): Int? {
@@ -341,8 +345,15 @@ object PostActions {
                 return@withContext UploadResult(null, "图片读取失败（格式不支持或文件损坏）")
             }
             val name = "${namePrefix}_${System.currentTimeMillis()}.jpg"
-            val result = uploadImage(fid, tid, bytes, name, onProgress, "image/jpeg")
+            var result = uploadImage(fid, tid, bytes, name, onProgress, "image/jpeg")
+            // v0.4.24：完全没走完网络（连接/响应异常）时保守重试一次；已收到服务端回包的情况
+            // 不再重试，避免重复上传附件
+            if (!result.ok && result.networkError) {
+                kotlinx.coroutines.delay(800)
+                result = uploadImage(fid, tid, bytes, name, onProgress, "image/jpeg")
+            }
             if (result.ok) return@withContext result.copy(bytes = bytes)
+            if (result.networkError) return@withContext result
             lastFailure = result
             // 只有服务端明确说「过大/分辨率过高/不合法」才降档重试
             if (index == tiers.lastIndex || result.code !in RETRYABLE_UPLOAD_CODES) {

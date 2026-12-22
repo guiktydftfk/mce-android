@@ -116,6 +116,19 @@
 - 真机验证：首页实底/footer 图标与占位；帖子中性底+全宽图+新版操作行+更多菜单+统计行；打赏明细弹窗；楼层「···」弹楼层操作；操作行「回复」聚焦输入框并弹键盘；图片查看器「图片操作」菜单；发帖页 1 字草稿不弹恢复、10 字草稿重进弹窗且「继续编辑」可恢复、「直接退出」可丢弃
 - 单测 216 通过；本轮未跑冒烟
 
+## 2026-12-22 · P1 第二批：我的回复分页加载 + 图片上传网络重试（未发布）
+- **我的回复分页**
+  - `PersonalClient.loadMyRepliesPage(page)`：第 1 页沿用原 URL；第 2 页起按论坛“加载更多”链接的参数使用 `order=dateline`；`ReplyPage(items, hasMore)` 用页面底部 `a.morelink` 判断是否还有下一页
+  - `PersonalClient.mergeReplyPages()`：多页合并时按 tid 去重，同主题保留 `lastReplyPid` 更大的条目，整体仍按最新回复 pid 倒序
+  - `MyRepliesScreen`：底部“加载更多”按钮 + 加载中指示器；加载完显示“没有更多了”；加载更多沿用 `loadGen` 代际，刷新后旧分页结果会被丢弃
+  - 新增 2 项单测（`hasMore` 识别、多页去重合并）→ **249 测试通过**
+- **图片上传网络重试**
+  - `UploadResult` 增加 `networkError` 标记：HTTP 请求抛出异常/未拿到有效回包时置 true
+  - `uploadImageSmart` 对 `networkError` 保守重试一次（等待 800ms，同一压缩档位）；已收到服务端明确错误码（如过大/分辨率过高）仍按原降档逻辑，不重复上传
+  - 自定义表情直传路径本次未加重试
+- 尚未处理的 P1：本地时间/本地 pending 回复（移动端页面本身不返回时间，需本地方案）、ThumbCache 全量重写 SharedPreferences
+- 真机验证（release 安装后）：MyReplies 底部出现“加载更多”，连续点击后列表继续增长、旧页数据被合并；连续加载后按钮消失/本轮未滚到“没有更多了”尾部（测试账号回复条目较多）。图片上传网络重试未模拟断网验证
+
 ## 2026-12-22 · P1 第一批：草稿异步/孤儿清理 + 全项目取消安全 + 请求代际 + 后台任务/更新检查修复（未发布）
 - **草稿**
   - `DraftStore` 改为单线程串行写盘：保存/删除/清理只入队，AES 加密和 `commit()` 不再在 UI 线程执行；`init` 迁移同样走队列
@@ -135,7 +148,7 @@
 - 单测：`CancellationSafeTest` +2 → **247 测试通过**
 - 真机验证（release 安装后）：冷启动正常；把应用私有 `files/draft_images/orphan_p1_test.jpg` 改成 2020 年时间戳后启动，文件被自动清理（验证了启动时的孤儿草稿图清理）；`cmd jobscheduler run -f cn.mce.starlight 4201` 强制运行后台轮询，无 FATAL/AndroidRuntime 异常
 - 未单独点验：草稿写盘的并发/异常路径、详情页/我的回复的并发代际切换、自动检查暂停时的手动检查（已编译+单测+代码审查）
-- 尚未处理的 P1：我的回复第 2 页/本地时间与本地 pending、图片网络重试、ThumbCache 全量重写 SharedPreferences
+- 尚未处理的 P1：我的回复本地时间/本地 pending 回复、ThumbCache 全量重写 SharedPreferences
 
 ## 2026-12-21 · P0 加固第一批：上传会话隔离 + 上传结果对象化 + 更新包签名校验（未发布）
 - **账号缓存隔离**

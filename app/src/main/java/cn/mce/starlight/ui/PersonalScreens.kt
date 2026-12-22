@@ -142,14 +142,21 @@ fun MyRepliesScreen(
     var state by remember { mutableStateOf<PState<PersonalClient.ReplyItem>>(PState.Loading) }
     var refreshing by remember { mutableStateOf(false) }
     var loadGen by remember { mutableStateOf(0) }
+    var currentPage by remember { mutableStateOf(1) }
+    var hasMore by remember { mutableStateOf(false) }
+    var loadingMore by remember { mutableStateOf(false) }
 
     suspend fun load(showLoading: Boolean = true) {
         val gen = ++loadGen
         if (showLoading) state = PState.Loading
-        val result = runCatchingCancellable { PersonalClient.loadMyReplies(1) }
+        val result = runCatchingCancellable { PersonalClient.loadMyRepliesPage(1) }
         if (gen != loadGen) return
         result
-            .onSuccess { state = PState.Content(it) }
+            .onSuccess {
+                state = PState.Content(it.items)
+                currentPage = 1
+                hasMore = it.hasMore
+            }
             .onFailure { e ->
                 if (!showLoading && state is PState.Content) {
                     // v0.4.21：下拉刷新失败时保留旧列表，给个提示
@@ -162,6 +169,33 @@ fun MyRepliesScreen(
                     state = PState.Error(cn.mce.starlight.core.UiError.friendly(e))
                 }
             }
+    }
+
+    suspend fun loadMore() {
+        if (loadingMore || !hasMore) return
+        val gen = loadGen
+        val next = currentPage + 1
+        loadingMore = true
+        val result = runCatchingCancellable { PersonalClient.loadMyRepliesPage(next) }
+        if (gen != loadGen) {
+            loadingMore = false
+            return
+        }
+        result
+            .onSuccess { page ->
+                val current = (state as? PState.Content)?.items.orEmpty()
+                state = PState.Content(PersonalClient.mergeReplyPages(current, page.items))
+                currentPage = next
+                hasMore = page.hasMore && page.items.isNotEmpty()
+            }
+            .onFailure { e ->
+                android.widget.Toast.makeText(
+                    ctx,
+                    "加载更多失败：" + cn.mce.starlight.core.UiError.friendly(e),
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            }
+        loadingMore = false
     }
     LaunchedEffect(Unit) { load() }
     Box(Modifier.fillMaxSize()) {
@@ -233,6 +267,35 @@ fun MyRepliesScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                        }
+                    }
+                }
+                if (s.items.isNotEmpty() && hasMore) {
+                    item(key = "my_replies_more") {
+                        Box(
+                            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (loadingMore) {
+                                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                            } else {
+                                TextButton(onClick = { scope.launch { loadMore() } }) {
+                                    Text("加载更多")
+                                }
+                            }
+                        }
+                    }
+                } else if (s.items.isNotEmpty() && currentPage > 1) {
+                    item(key = "my_replies_end") {
+                        Box(
+                            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "没有更多了",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }
