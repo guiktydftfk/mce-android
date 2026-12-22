@@ -207,51 +207,36 @@ fun ThreadDetailScreen(
         )
     }
     // v0.4.8：需要密码的帖子 → 输入密码后提交解锁
-    (state as? DetailState.Content)?.detail
+    val passwordDetail = (state as? DetailState.Content)?.detail
         ?.takeIf { it.passwordRequired && it.passwordForm != null }
-        ?.let { d ->
-            androidx.compose.material3.AlertDialog(
-                onDismissRequest = {},
-                title = { Text("该帖子需要密码") },
-                text = {
-                    Column {
-                        Text("请输入帖子密码后查看内容")
-                        androidx.compose.material3.OutlinedTextField(
-                            value = passwordInput,
-                            onValueChange = { passwordInput = it },
-                            singleLine = true,
-                            label = { Text("帖子密码") },
-                        )
+    if (passwordDetail != null) {
+        ThreadPasswordDialog(
+            input = passwordInput,
+            busy = passwordBusy,
+            onInputChange = { passwordInput = it },
+            onSubmit = {
+                passwordBusy = true
+                scope.launch {
+                    val r = runCatchingCancellable {
+                        repo.submitThreadPassword(tid, passwordDetail.passwordForm!!, passwordInput)
                     }
-                },
-                confirmButton = {
-                    TextButton(
-                        enabled = !passwordBusy && passwordInput.isNotBlank(),
-                        onClick = {
-                            passwordBusy = true
-                            scope.launch {
-                                val r = runCatchingCancellable {
-                                    repo.submitThreadPassword(tid, d.passwordForm!!, passwordInput)
-                                }
-                                passwordBusy = false
-                                r.onSuccess { nd ->
-                                    if (nd.passwordRequired) {
-                                        toast = "密码不正确，请重新输入"
-                                    } else {
-                                        state = DetailState.Content(nd)
-                                        passwordInput = ""
-                                        toast = "密码正确，已解锁"
-                                    }
-                                }.onFailure { e ->
-                                    toast = e.message ?: "密码提交失败，请重试"
-                                }
-                            }
-                        },
-                    ) { Text(if (passwordBusy) "提交中" else "确定") }
-                },
-                dismissButton = null,
-            )
-        }
+                    passwordBusy = false
+                    r.onSuccess { nd ->
+                        if (nd.passwordRequired) {
+                            toast = "密码不正确，请重新输入"
+                        } else {
+                            state = DetailState.Content(nd)
+                            passwordInput = ""
+                            toast = "密码正确，已解锁"
+                        }
+                    }.onFailure { e ->
+                        toast = e.message ?: "密码提交失败，请重试"
+                    }
+                }
+            },
+            onDismiss = {},
+        )
+    }
     // v0.3.9：屏内提示 2.6s 后自动消失（旧实现 toast 永不清空 → 小弹窗一直挂在界面上）
     LaunchedEffect(toast) {
         if (toast != null) {
@@ -284,7 +269,6 @@ fun ThreadDetailScreen(
     // v0.4.13：@ 面板同时展示最近私信联系人（与发帖页一致）
     var mentionRecent by remember { mutableStateOf(emptyList<cn.mce.starlight.data.PersonalClient.PmItem>()) }
     // v0.4.12：操作行「更多」下拉 / 打赏明细弹窗 / 回复框聚焦
-    var moreActionsExpanded by remember { mutableStateOf(false) }
     var showRewardList by remember { mutableStateOf(false) }
     val replyFocus = remember { FocusRequester() }
     var smileySets by remember { mutableStateOf(emptyList<SmileyClient.SmileySet>()) }
@@ -604,53 +588,15 @@ fun ThreadDetailScreen(
                 contentPadding = PaddingValues(top = topInset.coerceAtMost(96.dp) + 56.dp, bottom = 148.dp),
             ) {
                 item {
-                    Text(
-                    text = cn.mce.starlight.core.HtmlText.decode(s.detail.title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 10.dp),
-                    )
-                    // v0.4.12：打赏人数可点 → 打开明细
-                    s.detail.rewardCount?.let { count ->
-                        Text(
-                            "已有 $count 人打赏楼主 ›",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .clickable { showRewardList = true }
-                                .padding(horizontal = 16.dp, vertical = 4.dp),
-                        )
-                    }
-                    // v0.4.12：楼层/回复/阅读统计独立一行（原来挤在可横滑操作行末尾会被裁切）
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 2.dp),
-                    ) {
-                        val floorCount = s.detail.posts.size
-                        val replyCount = s.detail.replies ?: (floorCount - 1).coerceAtLeast(0)
-                        Text(
-                            "共 $floorCount 楼 · $replyCount 条回复" + (s.detail.views?.let { " · 阅读 $it" } ?: ""),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    // v0.4.12：高频操作（收藏/分享/赞赏/回复）图标+文字；低频操作进「更多」下拉
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        // v0.4.8：收藏 / 取消收藏（按详情页解析的真实状态切换）
-                        val isFav = favOverride ?: cn.mce.starlight.core.FavState.get(tid) ?: s.detail.favorited
-                        ThreadActionButton(
-                            icon = Icons.Filled.Star,
-                            label = if (isFav == true) "已收藏" else "收藏",
-                            active = isFav == true,
-                        ) {
+                    val isFav = favOverride ?: cn.mce.starlight.core.FavState.get(tid) ?: s.detail.favorited
+                    ThreadDetailHeader(
+                        title = title,
+                        detail = s.detail,
+                        isFav = isFav,
+                        opOnly = opOnly,
+                        reverseOrder = reverseOrder,
+                        onlyAuthor = onlyAuthor,
+                        onToggleFavorite = {
                             scope.launch {
                                 if (isFav == true) {
                                     val r = PostActions.unfavorite(tid)
@@ -665,120 +611,37 @@ fun ThreadDetailScreen(
                                     if (r.ok) favOverride = true
                                 }
                             }
-                        }
-                        ThreadActionButton(icon = Icons.Filled.Share, label = "分享") { showShare = true }
-                        ThreadActionButton(icon = Icons.Filled.Send, label = "回复") {
-                            replyFocus.requestFocus()
-                        }
-                        Spacer(Modifier.weight(1f))
-                        Box {
-                            ThreadActionButton(
-                                icon = Icons.Filled.MoreVert,
-                                label = "更多",
-                                onClick = { moreActionsExpanded = true },
-                            )
-                            DropdownMenu(
-                                expanded = moreActionsExpanded,
-                                onDismissRequest = { moreActionsExpanded = false },
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("收藏备注") },
-                                    onClick = {
-                                        moreActionsExpanded = false
-                                        val cur = cn.mce.starlight.core.PostFavoriteStore.items()
-                                            .firstOrNull { it.tid == tid }
-                                        favGroup = cur?.group ?: ""
-                                        favNote = cur?.note ?: ""
-                                        showFavDialog = true
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(if (opOnly) "只看楼主（已开启）" else "只看楼主") },
-                                    onClick = { moreActionsExpanded = false; opOnly = !opOnly },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(if (reverseOrder) "倒序（已开启）" else "倒序") },
-                                    onClick = { moreActionsExpanded = false; reverseOrder = !reverseOrder },
-                                )
-                                onlyAuthor?.let { a ->
-                                    DropdownMenuItem(
-                                        text = { Text("取消作者过滤（$a）") },
-                                        onClick = { moreActionsExpanded = false; onlyAuthor = null },
-                                    )
-                                }
-                                if (s.detail.posts.size > 5) {
-                                    DropdownMenuItem(
-                                        text = { Text("目录") },
-                                        onClick = { moreActionsExpanded = false; showToc = true },
-                                    )
-                                }
-                                DropdownMenuItem(
-                                    text = { Text("跳楼") },
-                                    onClick = { moreActionsExpanded = false; showJump = true },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("搜索") },
-                                    onClick = { moreActionsExpanded = false; showSearch = true },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("举报") },
-                                    onClick = {
-                                        moreActionsExpanded = false
-                                        scope.launch {
-                                            // v0.4.7：原生举报（解析真实表单，避免空白页）
-                                            val fid = (state as? DetailState.Content)?.detail?.fid
-                                            val f = cn.mce.starlight.data.ReportClient.loadForm(tid, fid, null)
-                                            if (f == null) toast = "打开举报失败，请检查网络或登录状态" else reportForm = f
-                                        }
-                                    },
-                                )
+                        },
+                        onShare = { showShare = true },
+                        onReply = { replyFocus.requestFocus() },
+                        onFavoriteNote = {
+                            val cur = cn.mce.starlight.core.PostFavoriteStore.items()
+                                .firstOrNull { it.tid == tid }
+                            favGroup = cur?.group ?: ""
+                            favNote = cur?.note ?: ""
+                            showFavDialog = true
+                        },
+                        onToggleOpOnly = { opOnly = !opOnly },
+                        onToggleReverse = { reverseOrder = !reverseOrder },
+                        onClearAuthor = { onlyAuthor = null },
+                        onOpenToc = { showToc = true },
+                        onOpenJump = { showJump = true },
+                        onOpenSearch = { showSearch = true },
+                        onReport = {
+                            scope.launch {
+                                val fid = (state as? DetailState.Content)?.detail?.fid
+                                val f = cn.mce.starlight.data.ReportClient.loadForm(tid, fid, null)
+                                if (f == null) toast = "打开举报失败，请检查网络或登录状态" else reportForm = f
                             }
-                        }
-                    }
-                    // v0.4.2：评分 / 打赏卡片（数据来自电脑版页面补抓）
-                    s.detail.ratings?.let { ratings ->
-                        RatingsCard(
-                            ratings = ratings,
-                            onOpenUser = { uid, name -> onOpenUser(uid, name) },
-                        )
-                    }
-                    HorizontalDivider(Modifier.padding(top = 8.dp))
+                        },
+                        onRewardClick = { showRewardList = true },
+                        onOpenUser = onOpenUser,
+                    )
                 }
                 // v0.4.8：活动 / 悬赏 / 交易帖信息卡片（只读展示 + 网页参与兜底）
                 s.detail.special?.let { special ->
                     item {
-                        val label = when (special.kind) {
-                            cn.mce.starlight.data.SpecialKind.Activity -> "活动报名"
-                            cn.mce.starlight.data.SpecialKind.Bounty -> "悬赏帖"
-                            cn.mce.starlight.data.SpecialKind.Trade -> "交易帖"
-                        }
-                        val action = when (special.kind) {
-                            cn.mce.starlight.data.SpecialKind.Activity -> "在网页中报名"
-                            cn.mce.starlight.data.SpecialKind.Bounty -> "在网页中查看/回答"
-                            cn.mce.starlight.data.SpecialKind.Trade -> "在网页中查看交易"
-                        }
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 6.dp)
-                                .background(
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-                                    RoundedCornerShape(12.dp),
-                                )
-                                .padding(12.dp),
-                        ) {
-                            Text(label, style = MaterialTheme.typography.labelLarge)
-                            special.lines.forEach { line ->
-                                Text(
-                                    line,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            special.actionUrl?.let { url ->
-                                TextButton(onClick = { onOpenPage(url, label) }) { Text(action) }
-                            }
-                        }
+                        ThreadSpecialCard(special = special, onOpenPage = onOpenPage)
                     }
                 }
                 // 投票贴：直接在帖子内参与投票（v0.3.3）
@@ -815,66 +678,25 @@ fun ThreadDetailScreen(
                 // v0.4.8：附件（非图片）列表，点击下载后用系统应用打开
                 s.detail.attachments.takeIf { it.isNotEmpty() }?.let { atts ->
                     item {
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 6.dp),
-                        ) {
-                            Text(
-                                "附件（${atts.size}）",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 4.dp),
-                            )
-                            atts.forEach { att ->
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            if (downloadingAttUrl != null) return@clickable
-                                            scope.launch {
-                                                downloadingAttUrl = att.url
-                                                runCatchingCancellable {
-                                                    cn.mce.starlight.data.AttachmentDownloader.download(ctx, att.url, att.name)
-                                                }.onSuccess { file ->
-                                                    downloadingAttUrl = null
-                                                    runCatchingCancellable { cn.mce.starlight.data.AttachmentDownloader.open(ctx, file) }
-                                                        .onFailure { toast = "没有可打开该附件的应用" }
-                                                }.onFailure { e ->
-                                                    downloadingAttUrl = null
-                                                    toast = e.message ?: "附件下载失败"
-                                                }
-                                            }
-                                        }
-                                        .padding(vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text("📎", style = MaterialTheme.typography.bodyLarge)
-                                    Spacer(Modifier.width(10.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            att.name,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        att.sizeText?.let { size ->
-                                            Text(
-                                                size,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
+                        ThreadAttachmentList(
+                            attachments = atts,
+                            downloadingUrl = downloadingAttUrl,
+                            onDownload = { att ->
+                                scope.launch {
+                                    downloadingAttUrl = att.url
+                                    runCatchingCancellable {
+                                        cn.mce.starlight.data.AttachmentDownloader.download(ctx, att.url, att.name)
+                                    }.onSuccess { file ->
+                                        downloadingAttUrl = null
+                                        runCatchingCancellable { cn.mce.starlight.data.AttachmentDownloader.open(ctx, file) }
+                                            .onFailure { toast = "没有可打开该附件的应用" }
+                                    }.onFailure { e ->
+                                        downloadingAttUrl = null
+                                        toast = e.message ?: "附件下载失败"
                                     }
-                                    Text(
-                                        if (downloadingAttUrl == att.url) "下载中…" else "下载",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
                                 }
-                            }
-                        }
-                        HorizontalDivider(Modifier.padding(top = 6.dp))
+                            },
+                        )
                     }
                 }
                 // v0.4.8：只看楼主 / 只看某作者 / 倒序浏览
@@ -883,49 +705,39 @@ fun ThreadDetailScreen(
                 )
                 // v0.4.9.1：主题帖与回复分开呈现——回复计数用于「全部回复 · N」分节标题
                 val replyCount = shownPosts.count { !it.isOp }
-                itemsIndexed(shownPosts, key = { _, post -> post.pid }) { idx, post ->
-                    PostItem(
-                        post = post,
-                        showReplyHeader = !post.isOp && idx > 0 && shownPosts[idx - 1].isOp,
-                        replyCount = replyCount,
-                        onReply = {
-                            replyTo = post
-                            toast = "正在回复 ${post.author}（${post.floorLabel}）"
-                        },
-                        onOpenUser = { onOpenUser(post.uid ?: 0, post.author ?: "") },
-                        onImageClick = { url ->
+                threadPostItems(
+                    posts = shownPosts,
+                    replyCount = replyCount,
+                    onReply = { post ->
+                        replyTo = post
+                        toast = "正在回复 ${post.author}（${post.floorLabel}）"
+                    },
+                    onOpenUser = { post -> onOpenUser(post.uid ?: 0, post.author ?: "") },
+                    onImageClick = { url ->
                         val cur = (state as? DetailState.Content)?.detail
                         val all = cur?.posts.orEmpty()
-                            .flatMap { post -> post.blocks.filterIsInstance<cn.mce.starlight.data.ContentBlock.Image>() }
+                            .flatMap { p -> p.blocks.filterIsInstance<cn.mce.starlight.data.ContentBlock.Image>() }
                             .map { it.url }
                             .distinct()
                         val list = if (all.contains(url)) all else listOf(url)
                         viewerList = list
                         viewerIndex = list.indexOf(url).coerceAtLeast(0)
                     },
-                    onLongPress = { actionPost = post },
-                    // v0.4.12：显式「更多」入口（旧版只靠长按，发现不了）
-                    onMore = { actionPost = post },
-                        onRate = {
-                            scope.launch {
-                                val r = RateClient.loadForm(tid, post.pid)
-                                val f = r.form
-                                if (f == null) {
-                                    toast = r.message ?: "评分表单加载失败（可能未登录）"
-                                } else {
-                                    rateIsReward = false
-                                    ratePid = post.pid
-                                    rateForm = f
-                                }
+                    onOpenActions = { post -> actionPost = post },
+                    onRate = { post ->
+                        scope.launch {
+                            val r = RateClient.loadForm(tid, post.pid)
+                            val f = r.form
+                            if (f == null) {
+                                toast = r.message ?: "评分表单加载失败（可能未登录）"
+                            } else {
+                                rateIsReward = false
+                                ratePid = post.pid
+                                rateForm = f
                             }
-                        },
-                    )
-                    HorizontalDivider(
-                        Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                    )
-                }
+                        }
+                    },
+                )
             }
         }
 
@@ -963,42 +775,12 @@ fun ThreadDetailScreen(
             // v0.4.8：帖子目录弹窗
             val tocDetail = (state as? DetailState.Content)?.detail
             if (showToc && tocDetail != null) {
-                androidx.compose.material3.AlertDialog(
-                    onDismissRequest = { showToc = false },
-                    title = { Text("帖子目录（${tocDetail.posts.size} 楼）") },
-                    text = {
-                        androidx.compose.foundation.lazy.LazyColumn(
-                            Modifier.heightIn(max = 420.dp),
-                        ) {
-                            items(tocDetail.posts.size, key = { i -> tocDetail.posts[i].pid }) { i ->
-                                val post = tocDetail.posts[i]
-                                Column(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            showToc = false
-                                            scope.launch { runCatchingCancellable { detailListState.scrollToItem(i) } }
-                                        }
-                                        .padding(vertical = 6.dp),
-                                ) {
-                                    Text(
-                                        "${post.floorLabel ?: "楼主"} · ${post.author}",
-                                        style = MaterialTheme.typography.labelLarge,
-                                    )
-                                    Text(
-                                        post.contentText.replace("\n", " ").take(48),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                HorizontalDivider()
-                            }
-                        }
-                    },
-                    confirmButton = {
-                        androidx.compose.material3.TextButton(onClick = { showToc = false }) { Text("关闭") }
+                ThreadTocDialog(
+                    posts = tocDetail.posts,
+                    onDismiss = { showToc = false },
+                    onJump = { i ->
+                        showToc = false
+                        scope.launch { runCatchingCancellable { detailListState.scrollToItem(i) } }
                     },
                 )
             }
@@ -1113,99 +895,12 @@ fun ThreadDetailScreen(
                     }
                     // v0.4.7：分享面板
                     if (showShare) {
-                        val pageUrl = cn.mce.starlight.data.Net.BASE + "/forum.php?mod=viewthread&tid=" + tid
-                        val cardAuthor = (state as? DetailState.Content)?.detail?.posts?.firstOrNull()?.author ?: ""
-                        val cardBoard = (state as? DetailState.Content)?.detail?.fid?.let { fid ->
-                            cn.mce.starlight.data.Boards.all.firstOrNull { it.fid == fid }?.name
-                        } ?: ""
-                        val shareText = buildString {
-                            append(title)
-                            append("\n作者：").append(cardAuthor)
-                            if (cardBoard.isNotBlank()) append("\n来源：MCE 星光班 · ").append(cardBoard)
-                            append("\n").append(pageUrl)
-                        }
-                        androidx.compose.material3.AlertDialog(
-                            onDismissRequest = { showShare = false },
-                            title = { Text("分享帖子") },
-                            text = {
-                                androidx.compose.foundation.layout.Column(
-                                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Text(shareText, style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            },
-                            confirmButton = {
-                                androidx.compose.material3.TextButton(onClick = {
-                                    runCatchingCancellable {
-                                        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                                            as android.content.ClipboardManager
-                                        cm.setPrimaryClip(android.content.ClipData.newPlainText("帖子分享", shareText))
-                                    }
-                                    showShare = false
-                                    toast = "分享文案已复制"
-                                }) { Text("复制文案") }
-                            },
-                            dismissButton = {
-                                androidx.compose.foundation.layout.Row {
-                                    androidx.compose.material3.TextButton(onClick = {
-                                        showShare = false
-                                        // v0.4.7：带帖子首图的分享卡片（异步加载封面）
-                                        scope.launch {
-                                            val coverUrl = (state as? DetailState.Content)?.detail?.posts.orEmpty()
-                                                .flatMap { p -> p.blocks.filterIsInstance<cn.mce.starlight.data.ContentBlock.Image>() }
-                                                .firstOrNull()?.url
-                                            val uri = runCatchingCancellable {
-                                                cn.mce.starlight.ui.ShareCard.createWithCover(
-                                                    ctx, tid, title, cardAuthor, cardBoard, coverUrl,
-                                                )
-                                            }.getOrNull()
-                                            val send = if (uri != null) android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                                type = "image/png"
-                                                putExtra(android.content.Intent.EXTRA_STREAM, uri)
-                                                putExtra(android.content.Intent.EXTRA_TEXT, shareText)
-                                                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                            } else android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                                type = "text/plain"
-                                                putExtra(android.content.Intent.EXTRA_TEXT, shareText)
-                                            }
-                                            runCatchingCancellable { ctx.startActivity(android.content.Intent.createChooser(send, "分享帖子")) }
-                                        }
-                                    }) { Text("分享卡片") }
-                                    androidx.compose.material3.TextButton(onClick = {
-                                        showShare = false
-                                        // v0.4.7：复制卡片图片到剪贴板（部分应用可直接粘贴图片）
-                                        scope.launch {
-                                            val coverUrl2 = (state as? DetailState.Content)?.detail?.posts.orEmpty()
-                                                .flatMap { p -> p.blocks.filterIsInstance<cn.mce.starlight.data.ContentBlock.Image>() }
-                                                .firstOrNull()?.url
-                                            val uri2 = runCatchingCancellable {
-                                                cn.mce.starlight.ui.ShareCard.createWithCover(
-                                                    ctx, tid, title, cardAuthor, cardBoard, coverUrl2,
-                                                )
-                                            }.getOrNull()
-                                            if (uri2 != null) {
-                                                runCatchingCancellable {
-                                                    val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                                                        as android.content.ClipboardManager
-                                                    cm.setPrimaryClip(android.content.ClipData.newUri(ctx.contentResolver, "帖子分享卡片", uri2))
-                                                }
-                                                toast = "卡片图片已复制"
-                                            } else {
-                                                toast = "卡片生成失败"
-                                            }
-                                        }
-                                    }) { Text("复制图片") }
-                                    androidx.compose.material3.TextButton(onClick = {
-                                        showShare = false
-                                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                            type = "text/plain"
-                                            putExtra(android.content.Intent.EXTRA_TEXT, shareText)
-                                        }
-                                        runCatchingCancellable { ctx.startActivity(android.content.Intent.createChooser(send, "分享帖子")) }
-                                    }) { Text("文字分享") }
-                                }
-                            },
+                        ThreadShareDialog(
+                            tid = tid,
+                            title = title,
+                            detail = (state as? DetailState.Content)?.detail,
+                            onDismiss = { showShare = false },
+                            onToast = { toast = it },
                         )
                     }
             if (viewerList.isNotEmpty()) {
@@ -1436,134 +1131,30 @@ fun ThreadDetailScreen(
 
     // @ 提及弹窗：从本页楼层作者里选人，插入 Discuz @ BBCode
     if (showMention) {
-        AlertDialog(
-            onDismissRequest = { showMention = false },
-            title = { Text("选择要 @ 的人") },
-            text = {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 360.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    if (mentionAuthors.isEmpty()) {
-                        Text("本页还没有可 @ 的楼层作者", style = MaterialTheme.typography.bodySmall)
-                    }
-                    mentionAuthors.forEach { post ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    replyText = replyText.insertAtCursor(mentionBbcode(post.uid, post.author))
-                                    showMention = false
-                                }
-                                .padding(vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = post.author,
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = post.floorLabel.orEmpty(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    // v0.4.13：最近私信联系人（联系人面板不再只在本页作者里选）
-                    if (mentionRecent.isNotEmpty()) {
-                        HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                        Text(
-                            "最近联系人",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 4.dp),
-                        )
-                        mentionRecent.forEach { pm ->
-                            val name = pmPeerName(pm.title)
-                            if (name.isNotBlank()) {
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            replyText = replyText.insertAtCursor("@$name ")
-                                            showMention = false
-                                        }
-                                        .padding(vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = name,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+        ThreadMentionDialog(
+            authors = mentionAuthors,
+            recent = mentionRecent,
+            onPickAuthor = { post ->
+                replyText = replyText.insertAtCursor(mentionBbcode(post.uid, post.author))
+                showMention = false
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    replyText = replyText.insertAtCursor("@")
-                    showMention = false
-                }) { Text("只输入 @") }
+            onPickRecentName = { name ->
+                replyText = replyText.insertAtCursor("@$name ")
+                showMention = false
             },
-            dismissButton = {
-                TextButton(onClick = { showMention = false }) { Text("取消") }
+            onAtOnly = {
+                replyText = replyText.insertAtCursor("@")
+                showMention = false
             },
+            onDismiss = { showMention = false },
         )
     }
 
     // v0.4.12：打赏明细弹窗（点「已有 N 人打赏楼主」打开）
     if (showRewardList) {
-        val ratings = (state as? DetailState.Content)?.detail?.ratings
-        AlertDialog(
-            onDismissRequest = { showRewardList = false },
-            title = { Text("打赏/评分明细") },
-            text = {
-                val entries = ratings?.entries.orEmpty()
-                if (entries.isEmpty()) {
-                    Text("暂无明细")
-                } else {
-                    Column(
-                        Modifier
-                            .heightIn(max = 360.dp)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        entries.forEach { e ->
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(e.name, style = MaterialTheme.typography.bodyMedium)
-                                    e.reason?.takeIf { it.isNotBlank() }?.let {
-                                        Text(
-                                            it,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                                Text(
-                                    e.amount,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showRewardList = false }) { Text("关闭") }
-            },
+        ThreadRewardListDialog(
+            ratings = (state as? DetailState.Content)?.detail?.ratings,
+            onDismiss = { showRewardList = false },
         )
     }
 
@@ -1597,56 +1188,5 @@ fun ThreadDetailScreen(
                 }
             },
         )
-    }
-}
-
-/** v0.4.12：帖子操作行的紧凑图标按钮（44dp 级别触控 + 图标 + 文字，选中态轻微弹跳） */
-@Composable
-private fun ThreadActionButton(
-    icon: ImageVector,
-    label: String,
-    active: Boolean = false,
-    onClick: () -> Unit,
-) {
-    val tint = if (active) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    val iconScale by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (active) 1.08f else 1f,
-        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 500f),
-        label = "actionActive",
-    )
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier
-                .size(18.dp)
-                .graphicsLayer {
-                    scaleX = iconScale
-                    scaleY = iconScale
-                },
-        )
-        Spacer(Modifier.width(4.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = tint)
-    }
-}
-
-/** v0.4.13：从私信会话标题里取对方名字（与发帖页 @ 面板一致） */
-private fun pmPeerName(title: String): String {
-    val t = title.trim()
-    return when {
-        t.startsWith("我对 ") && t.endsWith(" 说") -> t.removePrefix("我对 ").removeSuffix(" 说").trim()
-        t.endsWith(" 对我说") -> t.removeSuffix(" 对我说").trim()
-        else -> t
     }
 }
