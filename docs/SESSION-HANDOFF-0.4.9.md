@@ -116,6 +116,12 @@
 - 真机验证：首页实底/footer 图标与占位；帖子中性底+全宽图+新版操作行+更多菜单+统计行；打赏明细弹窗；楼层「···」弹楼层操作；操作行「回复」聚焦输入框并弹键盘；图片查看器「图片操作」菜单；发帖页 1 字草稿不弹恢复、10 字草稿重进弹窗且「继续编辑」可恢复、「直接退出」可丢弃
 - 单测 216 通过；本轮未跑冒烟
 
+## 2026-12-22 · P2 第八批：ThreadDetailScreen 状态持有者（严格收尾）
+- 新增 `ThreadDetailUiState`：集中帖子详情全部页面状态（筛选/弹窗/回帖/评分/图片查看/密码等约 50 项）与 load/loadRemainingPages/reloadKeepScroll 加载逻辑
+- ThreadDetailScreen 通过 `with(ui)` 继续使用原状态名，主 Composable 由 1192 行降至 1015 行；纯逻辑仍在 ThreadDetailLogic
+- 268 项单测通过；release 构建/安装成功；真机进入帖子详情、分享弹窗正常
+- 下一步继续：NewThreadScreen 状态持有者；MceApp 启动/导航区段（如有必要），然后做最终全局验证与收尾
+
 ## 2026-12-22 · P2 第七批：拆分 SearchScreen 与 PostContent（进行中）
 - SearchScreen：`SearchMemory` 抽到独立文件；`SearchHistoryBar`、`SearchAdvancedPanel` 抽出；搜索主屏 655 → 483 行
 - PostContent：正文块渲染（文字/表格/隐藏内容/媒体）拆到 `PostBlocks.kt`；PostContent 621 → 384 行，PostBlocks 342 行

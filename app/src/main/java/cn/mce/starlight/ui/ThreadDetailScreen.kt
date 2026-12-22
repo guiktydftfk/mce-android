@@ -105,7 +105,7 @@ import cn.mce.starlight.data.ThreadDetail
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 
-private sealed interface DetailState {
+internal sealed interface DetailState {
     data object Loading : DetailState
     data class Error(val message: String) : DetailState
     data class Content(val detail: ThreadDetail) : DetailState
@@ -130,64 +130,31 @@ fun ThreadDetailScreen(
     val repo = remember { HttpForumRepository() }
     // v0.4.4：上次阅读进度（楼层 + 滚动位置），15 分钟内重进直接恢复
     val restored = remember(tid) { cn.mce.starlight.core.ThreadProgressCache.get(tid) }
-    var state by remember {
-        mutableStateOf<DetailState>(
-            restored?.detail?.let { DetailState.Content(it) } ?: DetailState.Loading,
-        )
-    }
+    // v0.4.30：页面状态与加载逻辑集中到状态持有者
+    val ui = remember(tid) { ThreadDetailUiState(tid, repo, detailListState, restored) }
+    with(ui) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     // v0.4.11：页内筛选（只看楼主 / 倒序 / 只看某作者）跨页面保持——从用户主页等子页返回不丢
-    var opOnly by remember(tid) { mutableStateOf(cn.mce.starlight.core.UiMemory.getInt("thread_op_$tid", 0) == 1) }
     // v0.4.8：倒序浏览 / 只看某作者
-    var reverseOrder by remember(tid) { mutableStateOf(cn.mce.starlight.core.UiMemory.getInt("thread_rev_$tid", 0) == 1) }
-    var onlyAuthor by remember(tid) {
-        mutableStateOf(cn.mce.starlight.core.UiMemory.getString("thread_author_$tid", "").ifBlank { null })
-    }
     // v0.4.11：页内筛选变化写回进程记忆（用 key 读取状态，确保父级一定会重组并触发）
     LaunchedEffect(opOnly, reverseOrder, onlyAuthor) {
         cn.mce.starlight.core.UiMemory.putInt("thread_op_$tid", if (opOnly) 1 else 0)
         cn.mce.starlight.core.UiMemory.putInt("thread_rev_$tid", if (reverseOrder) 1 else 0)
         cn.mce.starlight.core.UiMemory.putString("thread_author_$tid", onlyAuthor.orEmpty())
     }
-    var showJump by remember { mutableStateOf(false) }
     // v0.4.8：帖子目录（楼层大纲）
-    var showToc by remember { mutableStateOf(false) }
-    var jumpText by remember { mutableStateOf("") }
     // v0.4.4：楼层长按菜单（复制链接 / 举报 / 编辑自己的帖子）
-    var actionPost by remember { mutableStateOf<Post?>(null) }
     // v0.4.7：原生举报表单（主题 / 楼层）
-    var reportForm by remember { mutableStateOf<cn.mce.starlight.data.ReportClient.ReportForm?>(null) }
-    var reportBusy by remember { mutableStateOf(false) }
     // v0.4.5：帖内搜索关键词
-    var showSearch by remember { mutableStateOf(false) }
     // v0.4.6：原生编辑弹窗状态
-    var editPost by remember { mutableStateOf<Post?>(null) }
-    var editSubject by remember { mutableStateOf("") }
-    var editBody by remember { mutableStateOf("") }
-    var editBusy by remember { mutableStateOf(false) }
     // v0.4.6：收藏分组/备注
-    var showFavDialog by remember { mutableStateOf(false) }
     // v0.4.7：分享面板（复制文案 / 分享卡片 / 分享链接）
-    var showShare by remember { mutableStateOf(false) }
     // v0.4.8：收藏状态（详情页解析 + 操作后本地覆盖，支持「取消收藏」）
-    var favOverride by remember(tid) { mutableStateOf<Boolean?>(null) }
-    var favGroup by remember { mutableStateOf("") }
-    var favNote by remember { mutableStateOf("") }
-    var searchText by remember { mutableStateOf("") }
-    var replyText by remember { mutableStateOf(TextFieldValue("")) }
-    var replyTo by remember { mutableStateOf<Post?>(null) }
-    var sending by remember { mutableStateOf(false) }
     // v0.4.9-beta2：回帖成功后本地先插入的楼层。服务端索引比刷新慢时，刷新会把它们冲掉；
     // 这里单独留存，刷新后只要服务端还没返回同一条，就继续续在列表末尾。
-    var pendingLocalReplies by remember(tid) { mutableStateOf(listOf<Post>()) }
     // v0.4.19：发送每条本地回复前服务端最大 pid（用于带引用回复也能正确对齐，不再留空白占位）
-    var pendingLocalBaselines by remember(tid) { mutableStateOf(mapOf<Int, Int>()) }
-    var toast by remember { mutableStateOf<String?>(null) }
     // v0.4.8：需要密码的帖子
-    var passwordInput by remember { mutableStateOf("") }
-    var passwordBusy by remember { mutableStateOf(false) }
     // v0.4.8：附件下载状态
-    var downloadingAttUrl by remember { mutableStateOf<String?>(null) }
 
     // v0.4.7：原生举报弹窗（Dialog 独立窗口，放置位置不影响布局）
     reportForm?.let { form ->
@@ -244,14 +211,8 @@ fun ThreadDetailScreen(
             toast = null
         }
     }
-    var rateForm by remember { mutableStateOf<RateClient.Form?>(null) }
-    var ratePid by remember { mutableStateOf<Int?>(null) }
     /** 当前弹窗是「赞赏楼主」(true) 还是「评分某楼」(false)，只用于成功提示文案 */
-    var rateIsReward by remember { mutableStateOf(false) }
-    var page by remember { mutableStateOf(restored?.page ?: 1) }
     // v0.4.23：请求代际号；刷新/回帖/评分并发时，旧响应不再覆盖新状态
-    var requestGen by remember(tid) { mutableStateOf(0) }
-    var pollSubmitting by remember { mutableStateOf(false) }
 
     // v0.4.4：离开页面时保存阅读进度
     androidx.compose.runtime.DisposableEffect(tid) {
@@ -265,152 +226,13 @@ fun ThreadDetailScreen(
     }
 
     // v0.3.6：回帖输入框支持表情 + @ 提及
-    var showSmiley by remember { mutableStateOf(false) }
     // v0.4.13：@ 面板同时展示最近私信联系人（与发帖页一致）
-    var mentionRecent by remember { mutableStateOf(emptyList<cn.mce.starlight.data.PersonalClient.PmItem>()) }
     // v0.4.12：操作行「更多」下拉 / 打赏明细弹窗 / 回复框聚焦
-    var showRewardList by remember { mutableStateOf(false) }
     val replyFocus = remember { FocusRequester() }
-    var smileySets by remember { mutableStateOf(emptyList<SmileyClient.SmileySet>()) }
-    var smileySetIndex by remember { mutableIntStateOf(0) }
     // v0.4.2：帖子图片点开看大图
     // v0.4.7：图片查看器支持多图左右滑动
-    var viewerList by remember { mutableStateOf<List<String>>(emptyList()) }
-    var viewerIndex by remember { mutableStateOf(0) }
-    var showMention by remember { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-
-    /**
-     * v0.3.8 流水式阅读：第 2 页起把楼层追加到已有列表（不再翻页），
-     * 页内楼层号由解析层按 `page` 计算，所以追加后序号连续。
-     *
-     * v0.3.9 弱网：[keepOnError] = true 时（当前已有内容）失败不清空界面，
-     * 只刷新失败的提示，避免弱网「刷新一次整帖变空白」。
-     */
-    suspend fun load(
-        targetPage: Int = page,
-        keepOnError: Boolean = false,
-        noCache: Boolean = false,
-    ): Int {
-        val gen = ++requestGen
-        runCatchingCancellable { repo.loadThreadDetail(tid, targetPage, noCache) }
-            .onSuccess { d ->
-                if (gen != requestGen) return@onSuccess
-                cn.mce.starlight.data.FormhashStore.seed(d.formhash)
-                val existing = (state as? DetailState.Content)?.detail
-                val merged = if (targetPage > 1 && existing != null) {
-                    ThreadDetailLogic.mergeMoreDetail(existing, d)
-                } else {
-                    ThreadDetailLogic.mergeRefreshedDetail(existing, d)
-                }
-                // v0.4.9-beta2：服务端还没索引到的新回复继续保留在末尾，避免「刚发的回复一刷新就消失」
-                val reconciled = ThreadDetailLogic.reconcilePendingReplies(
-                    merged.posts, pendingLocalReplies, pendingLocalBaselines,
-                )
-                pendingLocalReplies = reconciled.pendingReplies
-                pendingLocalBaselines = reconciled.baselines
-                state = if (reconciled.posts.isEmpty()) DetailState.Error("没有解析到楼层内容")
-                else DetailState.Content(merged.copy(posts = reconciled.posts))
-            }
-            .onFailure { e ->
-                // v0.4.4：失败原因记入诊断日志（自检报告可见），不再静默吞掉
-                cn.mce.starlight.core.DiagLog.record("thread-load", e)
-                if (gen != requestGen) return@onFailure
-                val existing = (state as? DetailState.Content)?.detail
-                if (keepOnError && existing != null) {
-                    toast = (e.message ?: "刷新失败") + "（已保留上次内容）"
-                } else {
-                    state = DetailState.Error(cn.mce.starlight.core.UiError.friendly(e))
-                }
-            }
-        return gen
-    }
-
-    /** 依次把后续页全部拉下来追加（流水式阅读）；failed 时保留已有内容 */
-    suspend fun loadRemainingPages(gen: Int = requestGen) {
-        var guard = 0
-        while (guard < 40) {
-            guard++
-            if (gen != requestGen) return
-            val cur = (state as? DetailState.Content)?.detail ?: return
-            if (!cur.hasNextPage) return
-            val nextPage = page + 1
-            val before = cur.posts.size
-            runCatchingCancellable { repo.loadThreadDetail(tid, nextPage) }
-                .onFailure { e ->
-                    cn.mce.starlight.core.DiagLog.record("thread-page-$nextPage", e)
-                    if (gen != requestGen) return
-                }
-                .onSuccess { d ->
-                    if (gen != requestGen) return
-                    if (d.posts.isNotEmpty()) {
-                        // v0.4.0：手机模板对超范围的 page 会重复返回同一页（同批 pid），
-                        // 旧实现直接 append 会把楼层重复累加（详情页出现「共 300 楼」而实际 10 楼）
-                        page = nextPage
-                        val seen = cur.posts.mapTo(HashSet()) { it.pid }
-                        val fresh = d.posts.filterNot { it.pid in seen }
-                        if (fresh.isEmpty()) {
-                            state = DetailState.Content(cur.copy(hasNextPage = false))
-                            return
-                        }
-                        // v0.4.2：保留详情级字段（评分/fid…）——旧写法从「下一页」对象 copy 会丢掉这些字段
-                        // v0.4.19：后续页里可能终于出现刚发的回复 → 这里也合并一次，及时清掉本地占位
-                        val mergedPosts = cur.posts + fresh
-                        val reconciled = ThreadDetailLogic.reconcilePendingReplies(
-                            mergedPosts, pendingLocalReplies, pendingLocalBaselines,
-                        )
-                        pendingLocalReplies = reconciled.pendingReplies
-                        pendingLocalBaselines = reconciled.baselines
-                        state = DetailState.Content(
-                            cur.copy(
-                                posts = reconciled.posts,
-                                page = d.page,
-                                hasNextPage = d.hasNextPage,
-                            ),
-                        )
-                    } else {
-                        // 没有更多楼层：把当前页标记为最后一页即可
-                        state = DetailState.Content(cur.copy(hasNextPage = false))
-                        return
-                    }
-                }
-                .onFailure { return }
-            val after = (state as? DetailState.Content)?.detail?.posts?.size ?: return
-            if (after <= before) return
-        }
-    }
-
-    /**
-     * v0.4.7：刷新整帖。
-     * - [scrollToBottom] = true：回帖成功后直接滚到最底层，方便看到自己刚发的回复；
-     * - 否则保持当前滚动位置（赞赏/评分刷新不跳回顶部）。
-     */
-    suspend fun reloadKeepScroll(scrollToBottom: Boolean = false, noCache: Boolean = false) {
-        val keepIndex = detailListState.firstVisibleItemIndex
-        val keepOffset = detailListState.firstVisibleItemScrollOffset
-        page = 1
-        val gen = load(1, keepOnError = true, noCache = noCache)
-        if (gen != requestGen) return
-        loadRemainingPages(gen)
-        if (gen != requestGen) return
-        if (scrollToBottom) {
-            val total = (state as? DetailState.Content)?.detail?.posts?.size ?: 0
-            if (total > 0) runCatchingCancellable { detailListState.scrollToItem(total - 1) }
-        } else {
-            runCatchingCancellable { detailListState.scrollToItem(keepIndex, keepOffset) }
-        // v0.4.7：刷新后补拉评分/阅读数（手机模板不渲染这些字段，刷新会丢卡片）
-        if (cn.mce.starlight.core.SessionStore.isLoggedIn) {
-            runCatchingCancellable { repo.loadRatings(tid, noCache = noCache) }.getOrNull()?.let { r ->
-                if (gen != requestGen) return@let
-                val now = (state as? DetailState.Content)?.detail
-                if (now != null) {
-                    state = DetailState.Content(now.copy(ratings = r, views = repo.viewsOf(tid) ?: now.views))
-                }
-            }
-        }
-        }
-    }
 
     // v0.3.7：首屏只发一次请求（旧实现 LaunchedEffect(tid) 与 LaunchedEffect(tid, reloadKey) 同时跑，
     // 进帖子必然连发 2 次整页 GET，加载态被置两次，既慢又闪）
@@ -1188,5 +1010,6 @@ fun ThreadDetailScreen(
                 }
             },
         )
+    }
     }
 }
