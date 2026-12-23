@@ -116,6 +116,18 @@
 - 真机验证：首页实底/footer 图标与占位；帖子中性底+全宽图+新版操作行+更多菜单+统计行；打赏明细弹窗；楼层「···」弹楼层操作；操作行「回复」聚焦输入框并弹键盘；图片查看器「图片操作」菜单；发帖页 1 字草稿不弹恢复、10 字草稿重进弹窗且「继续编辑」可恢复、「直接退出」可丢弃
 - 单测 216 通过；本轮未跑冒烟
 
+## 2026-12-23 · 0.4.9 正式版后续更新链路加固（未发布，未改版本号）
+- 核查结论：当前分支已包含 `41924ae`（`checkDetailed` 同时解析正式版与 canary，`parseCanary` 不再被跳过），因此 **0.4.9 正式版** 用户可收后续正式版；灰度版本仍需「参与灰度测试」开关 + `version.json` 的 `canary.uids` 白名单
+- 发布脚本缺口（已修）：`release-channel.ps1` 原来 promote 不写顶层 `sha256`、canary 不写 `canary.sha256` 且不更新 `canary.apk` 地址，下一次发版会出现「能查到更新但下载校验失败 / 一直装到旧灰度包」
+  - promote / canary 现在自动把 APK 的 SHA-256 写回 `version.json`
+  - canary 现在把 `canary.apk` 末尾文件名替换为 `MCE-starlight-$VersionName.apk`，保留原镜像前缀
+  - 两通道均强制 `VersionCode` 严格大于当前正式版/灰度版最大值，防止 0.4.9 正式版或旧 beta 用户收不到更新（0.4.9 正式版需用 **62**，不能沿用 beta3 的 **61**）
+  - `release.ps1` 同样自动回写正式包 `sha256`
+  - 同步修改了 `.diagnostics/release-channel.ps1`、`.diagnostics/release.ps1` 两份本地副本
+- 新增 4 条更新演进单测（0.4.9 正式版 62 → 后续正式版 63 / 灰度版 64、非白名单仍拿正式版、beta3 61 → 正式版 62），**282 测试通过**
+- 验证：`release-channel.ps1` DryRun 成功；临时目录模拟 promote(0.4.9/62) → canary(0.4.10-beta1/63)，`version.json` 两个通道的 SHA 与 `canary.apk` 地址均正确；`promote` 用 61 被版本码守卫拒绝
+- 注意：线上 `0.4.8`（57）和 `0.4.9-beta3`（61）的旧 APK 自身代码早于 `41924ae`，不能接收后续 beta；它们只能通过正式版通道升级到新的 0.4.9（正式版）后，才具备后续灰度接收能力
+
 ## 2026-12-23 · 暗色模式 HTML 文字颜色适配（未发布）
 - 现象/根因：论坛正文来自旧版 HTML，大量使用 `<font color="#000000">`、`#333`、`#696969` 等按白底设计的颜色；`TextSpan` 原样交给 Compose，暗色模式下变成黑底黑字（截图帖 40320 整段正文不可见）
 - 新增纯 Kotlin `LegacyTextColor`：暗色模式下近灰/黑色改用主题默认色、有彩色但过暗的朝白色提亮；浅色模式下近白字改用主题默认色、过亮彩色朝黑色压暗；保留原 alpha
@@ -485,10 +497,10 @@
 - 无 App 崩溃日志
 
 ## 待办（新会话优先）
-1. **sha256**：下次发版必须同步 `version.json`，否则更新会被全部拦下
+1. **sha256**：`release-channel.ps1` / `release.ps1` 已自动同步 APK SHA-256；发版后仍核对 `version.json` 与实际包一致
 2. `ScanScreen` 选图（`content://` + `allowContentAccess=false`）待实测
 3. 更新下载失败后的重试/续传（目前只有备用源切换一次）
-4. **0.4.9 转正式版**：灰度观察无问题后，把 `version.json` 正式段转 0.4.9（同步 sha256）、
+4. **0.4.9 转正式版**：灰度观察无问题后，把 `version.json` 正式段转 0.4.9（versionCode 必须高于 61，建议 62；同步 sha256）、
    归档 `release/MCE-latest.apk` + `MCE-starlight-v0.4.9-stable.apk`、更新 `SHA256SUMS.txt` 与 README
    （`.diagnostics/release-channel.ps1 -Mode promote ...` 可做大部分；注意它会 `git add -A`）
 

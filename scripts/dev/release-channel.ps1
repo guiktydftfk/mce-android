@@ -70,6 +70,22 @@ if ($Mode -ne "rollback") {
 $json = Get-Content $versionJson -Raw -Encoding UTF8 | ConvertFrom-Json
 $sha = if ($Apk -and (Test-Path $Apk)) { (Get-FileHash $Apk -Algorithm SHA256).Hash } else { "" }
 
+# v0.4.30：版本码必须严格递增，否则已装用户（尤其 0.4.9 正式版）收不到后续更新
+if ($Mode -eq "promote" -or $Mode -eq "canary") {
+    $maxExisting = [int]$json.versionCode
+    if ($json.canary -and [int]$json.canary.versionCode -gt $maxExisting) {
+        $maxExisting = [int]$json.canary.versionCode
+    }
+    if ($VersionCode -le $maxExisting) {
+        if ($Mode -eq "promote") {
+            Fail "正式版 VersionCode ($VersionCode) 必须高于现有正式版/灰度版的最大值 ($maxExisting)，否则已装用户收不到该正式版"
+        } else {
+            Fail "灰度 VersionCode ($VersionCode) 必须高于现有正式版/灰度版的最大值 ($maxExisting)，否则该灰度包不会下发"
+        }
+    }
+}
+
+
 Log "模式=$Mode 版本=$VersionName/$VersionCode APK=$Apk SHA256=$sha"
 if ($DryRun) {
     Log "DryRun：将更新 version.json / 归档 APK / 可选提交与推送；不写文件。"
@@ -83,6 +99,7 @@ switch ($Mode) {
         $json.versionCode = $VersionCode
         $json.notes = $Notes
         $json.emergency = [bool]$Emergency
+        $json.sha256 = $sha
         $versionedName = "MCE-starlight-v$VersionName-stable.apk"
         Copy-Item $Apk (Join-Path $releaseDir "MCE-latest.apk") -Force
         Copy-Item $Apk (Join-Path $releaseDir $versionedName) -Force
@@ -113,11 +130,19 @@ SHA256: $sha
         $json.canary.versionName = $VersionName
         $json.canary.versionCode = $VersionCode
         $json.canary.notes = $Notes
+        $json.canary.sha256 = $sha
         if ($Uids) { $json.canary.uids = @($Uids.Split(",") | ForEach-Object { [int]$_.Trim() }) }
         if ($Emergency) { $json.canary.emergency = $true }
         $canaryDir = Join-Path $releaseDir "canary"
         New-Item -ItemType Directory -Force -Path $canaryDir | Out-Null
-        Copy-Item $Apk (Join-Path $canaryDir ("MCE-starlight-$VersionName.apk")) -Force
+        $apkName = "MCE-starlight-$VersionName.apk"
+        $oldCanaryApk = [string]$json.canary.apk
+        if ($oldCanaryApk -match '^(.*/)[^/]+\.apk$') {
+            $json.canary.apk = $Matches[1] + $apkName
+        } else {
+            Fail "version.json 的 canary.apk 地址无法自动替换，请手动更新"
+        }
+        Copy-Item $Apk (Join-Path $canaryDir $apkName) -Force
         Log "灰度包归档完成（release/canary/）"
     }
     "rollback" {

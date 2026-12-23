@@ -94,6 +94,67 @@ class UpdateClientManifestTest {
         assertEquals(false, r?.isBeta)
     }
 
+    /**
+     * 模拟 0.4.9 正式版（versionCode 62）已发布后，下一批正式版 0.4.10 / 63 + 灰度 0.4.11-beta1 / 64。
+     * 这是「0.4.9 正式版用户还能不能收到后续更新」的回归场景。
+     */
+    private val afterOfficial049Manifest = """
+        {
+          "versionName": "0.4.10",
+          "versionCode": 63,
+          "sha256": "STABLE2",
+          "apk": "https://example/stable2.apk",
+          "canary": {
+            "versionName": "0.4.11-beta1",
+            "versionCode": 64,
+            "sha256": "CANARY2",
+            "uids": [2549, 3303, 4146, 2782],
+            "notes": "next beta",
+            "apk": "https://example/canary2.apk"
+          }
+        }
+    """.trimIndent()
+
+    @Test
+    fun official049_receivesNextStable() {
+        val r = UpdateClient.releaseFromManifest(afterOfficial049Manifest, 62, 2782, false)
+        assertNotNull(r)
+        assertEquals("0.4.10", r!!.versionName)
+        assertEquals(63, r.versionCode)
+        assertFalse(r.isBeta)
+        assertEquals("STABLE2", r.sha256)
+    }
+
+    @Test
+    fun official049_whitelistedOptIn_receivesNextCanary() {
+        val r = UpdateClient.releaseFromManifest(afterOfficial049Manifest, 62, 2782, true)
+        assertNotNull(r)
+        assertEquals("0.4.11-beta1", r!!.versionName)
+        assertEquals(64, r.versionCode)
+        assertTrue(r.isBeta)
+        assertEquals("CANARY2", r.sha256)
+    }
+
+    @Test
+    fun official049_notWhitelisted_stillReceivesNextStable() {
+        val r = UpdateClient.releaseFromManifest(afterOfficial049Manifest, 62, 9999, true)
+        assertNotNull(r)
+        assertEquals(63, r!!.versionCode)
+        assertFalse(r.isBeta)
+    }
+
+    @Test
+    fun beta3_canUpgradeToOfficial049() {
+        val official049 = manifest
+            .replace("\"versionName\": \"0.4.8\"", "\"versionName\": \"0.4.9\"")
+            .replace("\"versionCode\": 57", "\"versionCode\": 62")
+        val r = UpdateClient.releaseFromManifest(official049, 61, 2782, true)
+        assertNotNull(r)
+        assertEquals("0.4.9", r!!.versionName)
+        assertEquals(62, r.versionCode)
+        assertFalse(r.isBeta)
+    }
+
     @Test
     fun malformedJson_returnsNull() {
         assertNull(UpdateClient.releaseFromManifest("not json", 1, 2782, true))

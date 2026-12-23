@@ -21,6 +21,13 @@ if ($LASTEXITCODE -ne 0) { Write-Host "[release] 构建失败，停止"; exit 1 
 & powershell -NoProfile -ExecutionPolicy Bypass -File "$diag\repack-baseline.ps1"
 $apk = "$repo\release\MCE-latest.apk"
 if (Test-Path $apk) {
+    $sha = (Get-FileHash $apk -Algorithm SHA256).Hash
+    $j = [IO.File]::ReadAllText($vj, [Text.Encoding]::UTF8) | ConvertFrom-Json
+    $j.sha256 = $sha
+    [IO.File]::WriteAllText($vj, ($j | ConvertTo-Json -Depth 5).Replace("`r`n","`n"), (New-Object System.Text.UTF8Encoding($false)))
+    Write-Host "[release] version.json sha256 -> $sha"
+}
+if (Test-Path $apk) {
     $desk = [Environment]::GetFolderPath('Desktop')
     Copy-Item $apk (Join-Path $desk "MCE-starlight-v$Version-stable.apk") -Force
     Copy-Item "$repo\release\SHA256SUMS.txt" (Join-Path $desk "MCE-SHA256SUMS.txt") -Force -ErrorAction SilentlyContinue
