@@ -73,6 +73,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -589,6 +590,11 @@ fun NewThreadScreen(
 
         Spacer(Modifier.height(10.dp))
 
+        val editorDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+        val editorFallback = MaterialTheme.colorScheme.onSurface
+        val editorTransform = remember(editorDark, editorFallback) {
+            BbcodeVisualTransformation(editorDark, editorFallback)
+        }
         OutlinedTextField(
             value = contentField,
             onValueChange = {
@@ -616,7 +622,7 @@ fun NewThreadScreen(
                 .onFocusChanged { if (it.isFocused) scope.launch { runCatchingCancellable { bodyBiv.bringIntoView() } } },
             minLines = 5,
     // v0.4.0：编辑框内直接预览 BBCode 样式（加粗/斜体/下划线/颜色/链接），不用去预览页确认
-    visualTransformation = BbcodeVisualTransformation(),
+    visualTransformation = editorTransform,
         )
         // v0.4.10（B6）：正文字数提示
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {

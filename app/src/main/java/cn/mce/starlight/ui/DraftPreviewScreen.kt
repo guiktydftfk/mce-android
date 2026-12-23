@@ -1,6 +1,7 @@
 package cn.mce.starlight.ui
 
 import cn.mce.starlight.core.runCatchingCancellable
+import cn.mce.starlight.core.LegacyTextColor
 
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -31,6 +32,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -58,6 +61,8 @@ fun DraftPreviewScreen(
     onBack: () -> Unit,
 ) {
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val previewTextColor = MaterialTheme.colorScheme.onSurface
     val blocks = androidx.compose.runtime.remember(content) { BbcodePreview.render(content) }
     val attachUri = androidx.compose.runtime.remember(images.toList()) {
         images.associateBy({ it.second }, { it.first })
@@ -129,7 +134,7 @@ fun DraftPreviewScreen(
                 blocks.forEach { block ->
                     when (block) {
                         is BbcodePreview.Block.Text -> {
-                            val annotated = buildPreviewString(block.segments)
+                            val annotated = buildPreviewString(block.segments, darkTheme, previewTextColor)
                             if (annotated.isNotEmpty()) {
                                 val style = MaterialTheme.typography.bodyMedium.copy(
                                     lineHeight = 23.sp,
@@ -199,7 +204,11 @@ fun DraftPreviewScreen(
 }
 
 /** 把 [BbcodePreview.BbSegment] 转成 AnnotatedString（颜色/加粗/斜体/下划线/链接） */
-private fun buildPreviewString(segments: List<BbcodePreview.BbSegment>): AnnotatedString =
+private fun buildPreviewString(
+    segments: List<BbcodePreview.BbSegment>,
+    darkTheme: Boolean,
+    fallbackColor: Color,
+): AnnotatedString =
     buildAnnotatedString {
         segments.forEach { seg ->
             val start = length
@@ -212,7 +221,8 @@ private fun buildPreviewString(segments: List<BbcodePreview.BbSegment>): Annotat
                     fontStyle = if (seg.italic) FontStyle.Italic else null,
                     textDecoration = if (seg.underline) TextDecoration.Underline else null,
                     color = seg.color?.let { raw ->
-                        runCatchingCancellable { Color(android.graphics.Color.parseColor(raw)) }.getOrNull()
+                        runCatchingCancellable { android.graphics.Color.parseColor(raw) }.getOrNull()
+                            ?.let { Color(LegacyTextColor.adapt(it, darkTheme, fallbackColor.toArgb())) }
                     } ?: Color.Unspecified,
                 ),
                 start,

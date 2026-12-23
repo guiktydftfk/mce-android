@@ -1,8 +1,10 @@
 package cn.mce.starlight.ui
 
 import cn.mce.starlight.core.runCatchingCancellable
+import cn.mce.starlight.core.LegacyTextColor
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.SpanStyle
@@ -25,7 +27,10 @@ import androidx.compose.ui.text.withStyle
  * 隐藏标签会改变可见文本长度，这里实现了原文↔显示文本的 [OffsetMapping]，
  * 光标/选区/输入法仍然操作原文偏移。
  */
-class BbcodeVisualTransformation : VisualTransformation {
+class BbcodeVisualTransformation(
+    private val darkTheme: Boolean,
+    private val fallbackColor: Color,
+) : VisualTransformation {
 
     override fun filter(text: AnnotatedString): TransformedText {
         val raw = text.text
@@ -119,7 +124,8 @@ class BbcodeVisualTransformation : VisualTransformation {
     private fun parseColor(raw: String): Color? {
         val v = raw.trim()
         if (v.isEmpty()) return null
-        return runCatchingCancellable { Color(android.graphics.Color.parseColor(v)) }.getOrNull()
+        val argb = runCatchingCancellable { android.graphics.Color.parseColor(v) }.getOrNull() ?: return null
+        return Color(LegacyTextColor.adapt(argb, darkTheme, fallbackColor.toArgb()))
     }
 
     /**

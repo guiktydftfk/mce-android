@@ -2,6 +2,7 @@
 package cn.mce.starlight.ui
 
 import cn.mce.starlight.core.runCatchingCancellable
+import cn.mce.starlight.core.LegacyTextColor
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -82,6 +83,8 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import cn.mce.starlight.data.HiddenKind
 import cn.mce.starlight.data.MediaKind
 import androidx.compose.ui.unit.em
@@ -118,6 +121,8 @@ internal fun PostTextBlock(block: ContentBlock.Text) {
     val baseColor = MaterialTheme.colorScheme.onSurface
     val quotedColor = MaterialTheme.colorScheme.onSurfaceVariant
     val linkColor = MaterialTheme.colorScheme.primary
+    // v0.4.30：HTML 里的 #000/#333 等颜色按白底设计，暗色模式下会黑底黑字
+    val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
     // v0.3.10：可点击的网址 = 解析层给出的 <a href> 区间 + 正文里裸写的 http(s) 链接
     val urlRanges = remember(block) {
         val fromHtml = block.links.map { Triple(it.start, it.end, it.url) }
@@ -128,17 +133,20 @@ internal fun PostTextBlock(block: ContentBlock.Text) {
             .filter { it.first >= 0 && it.second <= block.text.length && it.second > it.first }
             .distinctBy { it.first to it.second }
     }
-    val annotated = remember(block, baseColor, quotedColor, linkColor) {
+    val annotated = remember(block, baseColor, quotedColor, linkColor, darkTheme) {
         buildAnnotatedString {
             append(block.text)
             block.spans.forEach { span ->
                 val start = span.start.coerceIn(0, block.text.length)
                 val end = span.end.coerceIn(start, block.text.length)
                 if (end <= start) return@forEach
-                val color = span.color?.let { Color(it) }
+                val fallback = if (block.kind == TextKind.Quote) quotedColor else baseColor
+                val color = span.color?.let {
+                    Color(LegacyTextColor.adapt(it, darkTheme, fallback.toArgb()))
+                }
                 addStyle(
                     SpanStyle(
-                        color = color ?: (if (block.kind == TextKind.Quote) quotedColor else baseColor),
+                        color = color ?: fallback,
                         fontWeight = if (span.bold) FontWeight.Bold else null,
                         fontStyle = if (span.italic) FontStyle.Italic else null,
                         textDecoration = when {
