@@ -3,10 +3,10 @@
 > 面向 Discuz! X3.5 论坛 [mce.msi.cn](https://mce.msi.cn) 的原生 Android 客户端。  
 > Kotlin + Jetpack Compose，列表 / 正文 / 发帖 / 私信 / 搜索等全部原生抓取与解析（不套 WebView 渲染正文），支持应用内自动更新与灰度测试。
 
-**当前版本：`0.4.9-beta3`（versionCode 61，内测 / 灰度）** · 正式版 `0.4.8`（57） · 最低 Android 8.0（API 26）· 包名 `cn.mce.starlight`
+**当前版本：`0.4.9`（versionCode 62，正式版）** · 上一正式版 `0.4.8`（57） · 最低 Android 8.0（API 26）· 包名 `cn.mce.starlight`
 
 - 🚀 [下载安装](#-下载安装)
-- 🆕 [0.4.9 内测（beta3）](#-049-内测beta3)
+- 🆕 [0.4.9 正式版](#-049-正式版)
 - ✨ [功能一览](#-功能一览)
 - 📦 [安装与长期可用](#-安装与长期可用)
 - 🔄 [自动更新与灰度测试](#-自动更新与灰度测试)
@@ -27,17 +27,25 @@
 2. 解压后，仓库**根目录**的 `MCE-starlight.apk` 即安装包
 3. 传到手机点击安装（首次需允许「安装未知应用」）
 
-备用位置：`release/MCE-latest.apk`（自动更新下载用的同一文件）、`release/MCE-starlight-v0.4.8-stable.apk`（正式版归档）。国内网络下载不便时，可用 `version.json` 里的 gh-proxy 地址。
+备用位置：`release/MCE-latest.apk`（自动更新下载用的同一文件）、`release/MCE-starlight-v0.4.9-stable.apk`（正式版归档）。国内网络下载不便时，可用 `version.json` 里的 gh-proxy 地址。
 
-**0.4.8 正式版已发布**：所有用户可在应用内「设置 → 更新」直接升级；历史版本可在 Git 提交历史中找回（仓库只保留当前正式版安装包；灰度测试通道保留，后续 beta 仍可通过「参与灰度测试」接收）。
+**0.4.9 正式版已发布**：所有用户可在应用内「设置 → 更新」直接升级；仓库保留当前/上一正式版与灰度归档，更早版本可在 Git 提交历史中找回；灰度测试通道保留，后续 beta 仍可通过「参与灰度测试」接收。
 
 ---
 
-## 🆕 0.4.9 内测（beta3）
+## 🆕 0.4.9 正式版
 
-> 本次为 **灰度内测版（0.4.9-beta3 / 61）**，正式版仍为 0.4.8（57）。只有 `version.json` 灰度名单内的 UID、且开启「设置 → 更新 → 参与灰度测试」，才会收到该版本。
+> 本次为 **正式版（0.4.9 / 62）**：所有用户可自动收到更新；上一正式版为 0.4.8（57）。本版包含 beta1–beta3 全部内容，并补充修复了以下问题。
 
-**内测包**：`release/canary/MCE-starlight-v0.4.9-beta3.apk`（也可在应用内「设置 → 更新」开启「参与灰度测试」后自动收到；灰度名单见 `version.json` 的 `canary.uids`）。
+**正式包**：`release/MCE-starlight-v0.4.9-stable.apk`（与 `release/MCE-latest.apk`、根目录 `MCE-starlight.apk` 同内容；应用内「设置 → 更新」可直接升级）。
+
+### 🆕 正式版补充（相对 beta3 / 61）
+- **阅读数**：修复手机页「17阅读」与电脑版「查看: N」解析错误（旧实现会误读成 1）
+- **评论评分**：电脑版按楼层解析评分，评论正文下方显示评分人数、赞赏值与明细；评分/赞赏提交后强制刷新，不再受缓存影响
+- **最近浏览**：改为按浏览时间倒序，不再按板块分组排序
+- **暗色模式**：旧 HTML 中写死的黑色、灰色、过暗彩色文字会自动适配主题，不再出现黑底黑字
+- **操作体验**：下调赞赏按钮高度；优化滑动浏览与滚动时的重组
+- **更新链路**：修复灰度更新检查、补全安装包 SHA-256 / 签名校验，并加固后续正式版与灰度版的发布流程
 
 ### 🆕 beta3 更新（相对 beta2 / 60）
 **首页 / 帖子**
@@ -92,7 +100,7 @@
 - **更新弹窗**：文本区 280→220dp，小屏不再被按钮挤出
 - **回帖即时可见**：发送成功即强制刷新并滚到底，本地先插入再后台对齐
 
-> 内测用户请保留「设置 → 更新 → 参与灰度测试」开启；如需退出可一键回滚到最新正式版。
+> 灰度测试用户请保留「设置 → 更新 → 参与灰度测试」开启；如需退出可一键回滚到最新正式版。
 
 ---
 
@@ -274,8 +282,8 @@
 
 - **覆盖安装**：包名固定 `cn.mce.starlight`、签名证书固定（仓库内 `keystore/debug.keystore`），任意历史版本都可直接覆盖升级，数据保留
 - **版本只增不减**：`versionCode` 单调递增，旧版可通过应用内更新升到最新
-- **稳定版归档**：`release/MCE-starlight-v0.4.8-stable.apk`（与 `MCE-latest.apk` 同内容），根目录 `MCE-starlight.apk` 指向最新包
-- **完整性校验**：`release/SHA256SUMS.txt` 记录版本 / 包名 / 签名指纹 / SHA256，可用 `Get-FileHash .\MCE-starlight-v0.4.8-stable.apk -Algorithm SHA256` 核对
+- **稳定版归档**：`release/MCE-starlight-v0.4.9-stable.apk`（与 `MCE-latest.apk` 同内容），根目录 `MCE-starlight.apk` 指向最新包
+- **完整性校验**：`release/SHA256SUMS.txt` 记录版本 / 包名 / 签名指纹 / SHA256，可用 `Get-FileHash .\MCE-starlight-v0.4.9-stable.apk -Algorithm SHA256` 核对
 - **离线可用**：已打开过的帖子有磁盘缓存，断网仍可阅读
 - **更新来源**：`version.json` 的 `apk` 指向 `release/MCE-latest.apk`（多镜像自动回退）
 
@@ -349,7 +357,7 @@ powershell -File .diagnostics/smoke.ps1
 gradlew :app:generateBaselineProfile
 ```
 
-- 构建栈：AGP 8.7.3 / Kotlin 2.0.21 / Compose BOM 2024.10.01，minSdk 26 / targetSdk 35，release 开 R8 + 资源压缩（APK ≈ 2.67MB）
+- 构建栈：AGP 8.7.3 / Kotlin 2.0.21 / Compose BOM 2024.10.01，minSdk 26 / targetSdk 35，release 开 R8 + 资源压缩（APK ≈ 2.42MB）
 - 签名：仓库内 `keystore/debug.keystore`（与全部历史安装包同签名，可覆盖升级）
 - 产物：`dist/` → 同步到仓库根 `MCE-starlight.apk`、`release/MCE-latest.apk`、`release/MCE-starlight-vX.Y.Z-stable.apk`、`release/SHA256SUMS.txt`
 
@@ -359,8 +367,8 @@ gradlew :app:generateBaselineProfile
 
 | 项 | 现状 |
 | --- | --- |
-| 单元测试 | **162 个**（解析器为主，新增 `UiError`、`WindowLayout` 等纯逻辑用例） |
-| 冒烟测试 | **17 项**：首页 / 帖子详情 / 抽屉 / 我的 / 设置 / 搜索 / 消息 / 表情面板 / **旋转进双栏并恢复单栏** |
+| 单元测试 | **282 个**（解析器、状态逻辑、更新通道为主） |
+| 冒烟测试 | **26 项覆盖**：首页 / 帖子详情 / 抽屉 / 我的 / 设置 / 搜索 / 消息 / 表情面板 / 旋转双栏；本版跑通 22 项，剩余 4 项受测试脚本抽屉状态与中文搜索输入影响（详见发布记录） |
 | 实机验证 | Android 12 与 Android 15 模拟器双端验证旋转双栏；连续旋转稳定、0 崩溃 |
 | 静态检查 | Android Lint 0 error（警告保留 27 条，均为非阻断） |
 | 性能 | 自研 Baseline Profile（20,342 条规则）随 APK 注入；冷启动首帧约 0.5–0.6s（模拟器） |
@@ -421,6 +429,8 @@ gradlew :app:generateBaselineProfile
 
 | 版本 | 主要内容 |
 | --- | --- |
+| **0.4.9** | beta1–beta3 视觉 / 发帖 / 列表记忆 / 我的页面优化合并转正式；阅读数、楼层评分、暗色文字、排序与更新链路修复 |
+| **0.4.8** | 取消收藏、星光值精确值、新图标 / 品牌启动页、板块缩略图提速、vivo 安装引导 |
 | **0.4.7.1** | 紧急修复：恢复 0.4.7 中误删的帖子右下角「赞赏」悬浮按钮（无其他改动） |
 | **0.4.7** |' 平板双栏、全新表情面板、引用回复、分享卡片、收藏分组/备份/批量、灰度测试通道、举报修复、评分卡刷新修复、旋转修复、新 Baseline Profile |
 | 0.4.6 | 阅读数显示与补抓、收藏分组备注、原生编辑/删除楼层、图片缓存恢复、离线阅读 |

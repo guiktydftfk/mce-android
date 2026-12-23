@@ -1,34 +1,33 @@
 MCE 星光班 Android 客户端 · 稳定版
 =================================
-版本: 0.4.8 (versionCode 57) —— 正式版（应用内可自动更新）
+版本: 0.4.9 (versionCode 62) —— 正式版（应用内可自动更新）
 包名: cn.mce.starlight
 签名: 与全部历史版本相同（SHA-256 证书指纹 089ebd7851397257e085e17086203794dbc7ba2e88b245d070107ffa7a78fc8c）
-文件: MCE-starlight-v0.4.8-stable.apk（与 release/MCE-latest.apk、根目录 MCE-starlight.apk 同内容）
-SHA256: 81B624F7A675016F831D96AE0905F27D2B617FD17825AF5126195DC7C142C864
+文件: MCE-starlight-v0.4.9-stable.apk（与 release/MCE-latest.apk、根目录 MCE-starlight.apk 同内容）
+SHA256: 6AC71A2B7101BD2C6F06A311B86A0B28FDE9F546B05776D9EDE86F6320217C61
 最小系统: Android 8.0 (API 26)
 
-本次变更（0.4.8）:
-  - 取消收藏（详情页 + 我的收藏）
-  - 他人主页星光值精确值
-  - 小胖星图标（透明抠图、保留五官、缩小占位）
-  - 内置品牌启动页；夜间固定深色不白屏
-  - 清图片缓存后启动页 2 秒（首页背后同时加载）
-  - 板块列表缩略图改用列表页 200x180 小图（肇庆等图片板块提速）
-  - 设置：清除自定义背景 / 启动页首图（真正删除本地文件）
-  - vivo/iQOO 安装拦截引导（authorize its installation / 安装未知应用快捷入口）
-  - 私信气泡内网址可点击，跳系统浏览器
+本次变更（0.4.9）:
+  - 评论楼层评分显示；评分/赞赏后立即刷新
+  - 帖子阅读数解析修复
+  - 最近浏览改用时间倒序
+  - 暗色模式旧 HTML 黑/灰文字自动适配
+  - 赞赏按钮高度与滚动体验优化
+  - 更新检查、灰度通道、SHA-256 与签名校验修复
+  - 合并 beta1–beta3：视觉、发帖、列表记忆、我的等优化
 
 安装说明
 --------
 - 直接安装即可；已装任意历史版本均可覆盖升级，无需卸载（包名与签名一致，数据保留）
 - 校验完整性（Windows PowerShell）:
-  Get-FileHash .\MCE-starlight-v0.4.8-stable.apk -Algorithm SHA256
+  Get-FileHash .\MCE-starlight-v0.4.9-stable.apk -Algorithm SHA256
   结果应为上面的 SHA256
 
 旧版本归档
 ----------
-仓库只保留当前正式版；0.4.7.1 及更早安装包已从仓库删除（仍可在 Git 提交历史中找回）。
+仓库保留当前正式版、上一正式版（0.4.8）与灰度归档；更早版本可从 Git 提交历史中找回。
 
 长期可用性
 ----------
 - 自动更新清单：release/MCE-latest.apk（versionCode 只增不减）
+- 灰度测试名单与 beta 下载地址见 version.json 的 canary 段
